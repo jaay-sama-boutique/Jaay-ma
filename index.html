@@ -451,7 +451,7 @@ function saveDoc(){
     D.docs.push(DOC);
   }
   const id=DOC.id;save();closeModal();render();toast('Document enregistré');
-  modal('Document enregistré',`<p>${esc(D.docs.find(d=>d.id===id).n)} — ${fmt(docTotals(D.docs.find(d=>d.id===id)).ttc)}</p>`,`<button class="btn" onclick="closeModal()">Fermer</button><button class="btn" onclick="waModal('doc','${id}')">📲 WhatsApp</button><button class="btn p" onclick="printDoc('${id}')">🖨️ Imprimer / PDF</button>`);
+  modal('Document enregistré',`<p>${esc(D.docs.find(d=>d.id===id).n)} — ${fmt(docTotals(D.docs.find(d=>d.id===id)).ttc)}</p>`,`<button class="btn" onclick="closeModal()">Fermer</button><button class="btn o" onclick="prepShare('${id}','pdf')">📄 PDF</button><button class="btn o" onclick="prepShare('${id}','img')">🖼️ Image</button><button class="btn" onclick="waModal('doc','${id}')">📲 WhatsApp</button><button class="btn" onclick="printDoc('${id}')">🖨️ Imprimer</button>`);
 }
 function sortirStockDoc(d){d.stockOut=true;d.lines.forEach(l=>{const p=l.pid&&prod(l.pid);if(p){p.stock=+(p.stock-l.qte).toFixed(3);D.moves.push({id:uid(),date:Date.now(),pid:p.id,type:'facture',qte:-l.qte,ref:d.n});}});}
 function convertir(id){
@@ -598,7 +598,7 @@ function demTxt(d){const S=D.settings,m=docTotals(d).ttc,l=docLink(d),L=['Bonjou
  L.push('','Merci de nous confirmer votre paiement.');return L.join('\n');}
 function demModal(id){
   const d=D.docs.find(x=>x.id===id),c=client(d.clientId)||{},tel=waNum(c.tel),l=docLink(d);
-  modal('Demander le paiement — '+esc(d.n),`<p>Montant : <b>${fmt(docTotals(d).ttc)}</b> · Client : <b>${esc(d.clientNom)}</b></p>
+  modal('Demander le paiement — '+esc(d.n),`${shareBtns(id)}<p>Montant : <b>${fmt(docTotals(d).ttc)}</b> · Client : <b>${esc(d.clientNom)}</b></p>
    <label>Lien de paiement Wave pour cette facture (facultatif si défini dans Paramètres)</label><input id="dl" inputmode="url" placeholder="https://pay.wave.com/m/..." value="${esc(d.lien||'')}" onchange="setDocLien('${id}',this.value)">
    ${l?`<p class="muted" style="font-size:12.5px;word-break:break-all">Lien envoyé, montant ajusté automatiquement à <b>${fmt(docTotals(d).ttc)}</b> :<br><a href="${esc(l)}" target="_blank" rel="noopener">${esc(l)}</a></p>`:`<div class="alert" style="font-size:13px">Pas de lien Wave : le message donnera vos numéros Wave / Orange Money. <a href="#" onclick="go('params');return false">Ajouter le lien dans Paramètres</a></div>`}
    <label>Téléphone du client</label><input id="dtel" inputmode="tel" value="${esc(c.tel||'')}" placeholder="77 123 45 67">
@@ -613,6 +613,66 @@ function demSend(id,how){
   if(how==='wa'){const w=window.open(u,'_blank');if(!w)location.href=u;}else location.href=u;closeModal();
 }
 function copyTxt(t){try{navigator.clipboard.writeText(t).then(()=>toast('Lien copié'),()=>prompt('Copiez le lien :',t));}catch(e){prompt('Copiez le lien :',t);}}
+
+/* ---------- FACTURE EN IMAGE / PDF ---------- */
+async function docImg(d){
+  const S=D.settings,t=docTotals(d),cl=client(d.clientId)||{},PL=(d.statut==='impayee'||d.statut==='devis')?payLines():[];
+  let logo=null;if(S.logo)logo=await new Promise(r=>{const i=new Image();i.onload=()=>r(i);i.onerror=()=>r(null);i.src=S.logo;});
+  const W=1240,A=80,R=W-80,E='#1d2421',G='#6b736f',V='#0e5a3a',RG='#b3261e';
+  const c=document.createElement('canvas');c.width=W;c.height=2400+d.lines.length*60;const x=c.getContext('2d');
+  const T=(s,X,Y,f,col,al,mw)=>{x.font=f;x.fillStyle=col||E;x.textAlign=al||'left';s=String(s??'');mw?x.fillText(s,X,Y,mw):x.fillText(s,X,Y);};
+  x.fillStyle='#fff';x.fillRect(0,0,W,c.height);
+  let yL=110;if(logo){const h=90,w=Math.min(280,logo.width*h/logo.height);x.drawImage(logo,A,45,w,h);yL=185;}
+  T(S.nom,A,yL,'bold 40px Arial',E,'left',620);yL+=42;
+  [S.adresse,S.tel?'Tél. '+S.tel:'',S.ninea?'NINEA : '+S.ninea:'',S.rc?'RCCM : '+S.rc:''].filter(Boolean).forEach(l=>{T(l,A,yL,'25px Arial',G,'left',620);yL+=34;});
+  T(d.type==='FAC'?'FACTURE':'DEVIS',R,110,'bold 52px Arial',V,'right');T('N° '+d.n,R,156,'26px Arial',G,'right');T('Date : '+dday(d.date),R,192,'26px Arial',G,'right');
+  if(d.origine)T('Réf. devis : '+d.origine,R,228,'22px Arial',G,'right');
+  const st=d.statut==='payee'?['PAYÉE – '+(MODES[d.paidMode]||''),V]:d.statut==='annulee'?['ANNULÉE',RG]:d.statut==='impayee'?['À PAYER',RG]:null;
+  if(st)T(st[0],R,d.origine?266:232,'bold 26px Arial',st[1],'right');
+  let y=Math.max(yL,280)+10;x.fillStyle=V;x.fillRect(A,y,W-160,6);y+=40;
+  x.fillStyle='#e6f3ec';x.fillRect(A,y,W-160,135);T(d.type==='FAC'?'FACTURÉ À':'DEVIS POUR',A+30,y+40,'bold 19px Arial',G);T(d.clientNom,A+30,y+86,'bold 32px Arial',E,'left',W-220);
+  T([cl.tel?'Tél. '+cl.tel:'',cl.adresse||''].filter(Boolean).join(' · '),A+30,y+120,'23px Arial',G,'left',W-220);y+=175;
+  x.fillStyle=V;x.fillRect(A,y,W-160,58);[['DÉSIGNATION',A+20,'left'],['QTÉ',700,'right'],['PRIX UNITAIRE',930,'right'],['MONTANT',R-20,'right']].forEach(h=>T(h[0],h[1],y+37,'bold 19px Arial','#fff',h[2]));y+=58;
+  d.lines.forEach(l=>{T(l.nom,A+20,y+40,'27px Arial',E,'left',470);T(+(+l.qte).toFixed(3),700,y+40,'27px Arial',E,'right');T(fmt(l.pu),930,y+40,'27px Arial',E,'right');T(fmt(l.pu*l.qte),R-20,y+40,'27px Arial',E,'right');x.fillStyle='#e3e0d8';x.fillRect(A,y+58,W-160,1);y+=58;});
+  y+=30;const row=(a,b,f,col)=>{T(a,640,y,f,col||E);T(b,R-20,y,f,col||E,'right');y+=46;};
+  if(d.remise){row('Sous-total',fmt(t.ht+d.remise),'26px Arial');row('Remise','-'+fmt(d.remise),'26px Arial');}
+  if(d.tva){row('Total HT',fmt(t.ht),'26px Arial');row('TVA '+d.tva+' %',fmt(t.tva),'26px Arial');}
+  x.fillStyle=E;x.fillRect(620,y-24,R-620,3);y+=26;row(d.tva?'Total TTC':'Total',fmt(t.ttc),'bold 36px Arial',V);
+  y+=20;const wl=enLettres(t.ttc),ws=((d.type==='FAC'?'Arrêtée la présente facture':'Arrêté le présent devis')+' à la somme de : '+wl.charAt(0).toUpperCase()+wl.slice(1)+' francs CFA.').split(' ');
+  x.font='25px Arial';let ln='';ws.forEach(w=>{if(x.measureText(ln+w).width>W-160){T(ln,A,y,'25px Arial');y+=36;ln='';}ln+=w+' ';});T(ln,A,y,'25px Arial');y+=40;
+  if(d.notes){d.notes.split('\n').slice(0,4).forEach(n=>{T(n,A,y,'italic 22px Arial',G,'left',W-160);y+=32;});y+=10;}
+  if(PL.length){y+=20;x.fillStyle='#fbeee2';x.fillRect(A,y,W-160,PL.length*40+64);T('POUR PAYER',A+30,y+36,'bold 19px Arial',G);let Y=y+76;PL.forEach(l=>{T(l[0],A+30,Y,'bold 25px Arial');T(l[1],R-30,Y,'25px Arial',E,'right');Y+=40;});y+=PL.length*40+64;}
+  y+=90;if(d.type==='DEV')T('Bon pour accord (client)',A,y,'23px Arial',G);T('Cachet et signature',R,y,'23px Arial',G,'right');y+=130;
+  x.fillStyle='#e3e0d8';x.fillRect(A,y-40,W-160,1);T(S.pied||'',W/2,y,'22px Arial',G,'center',W-160);y+=40;
+  const o=document.createElement('canvas');o.width=W;o.height=y;o.getContext('2d').drawImage(c,0,0);return o;
+}
+function pdfFromCanvas(c){
+  const b64=atob(c.toDataURL('image/jpeg',0.92).split(',')[1]),img=new Uint8Array(b64.length);for(let i=0;i<b64.length;i++)img[i]=b64.charCodeAt(i);
+  const Wp=595.28,Hp=+(c.height*Wp/c.width).toFixed(2),enc=new TextEncoder(),parts=[],off=[];let len=0;
+  const push=v=>{const b=typeof v==='string'?enc.encode(v):v;parts.push(b);len+=b.length;};
+  const obj=(n,body)=>{off[n]=len;push(n+' 0 obj\n'+body+'\nendobj\n');};
+  push('%PDF-1.4\n%âãÏÓ\n');
+  obj(1,'<< /Type /Catalog /Pages 2 0 R >>');obj(2,'<< /Type /Pages /Kids [3 0 R] /Count 1 >>');
+  obj(3,'<< /Type /Page /Parent 2 0 R /MediaBox [0 0 '+Wp+' '+Hp+'] /Resources << /XObject << /Im0 5 0 R >> >> /Contents 4 0 R >>');
+  const cs='q '+Wp+' 0 0 '+Hp+' 0 0 cm /Im0 Do Q';obj(4,'<< /Length '+cs.length+' >>\nstream\n'+cs+'\nendstream');
+  off[5]=len;push('5 0 obj\n<< /Type /XObject /Subtype /Image /Width '+c.width+' /Height '+c.height+' /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length '+img.length+' >>\nstream\n');push(img);push('\nendstream\nendobj\n');
+  const xr=len;let t='xref\n0 6\n0000000000 65535 f \n';for(let i=1;i<=5;i++)t+=String(off[i]).padStart(10,'0')+' 00000 n \n';
+  push(t+'trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n'+xr+'\n%%EOF\n');return new Blob(parts,{type:'application/pdf'});
+}
+let SHARE=null;
+async function prepShare(id,kind){
+  const d=D.docs.find(x=>x.id===id);toast('Préparation du fichier…');
+  const c=await docImg(d),name=(d.type==='FAC'?'Facture_':'Devis_')+d.n+(kind==='pdf'?'.pdf':'.png');
+  const blob=kind==='pdf'?pdfFromCanvas(c):await new Promise(r=>c.toBlob(r,'image/png'));
+  const file=new File([blob],name,{type:blob.type}),url=URL.createObjectURL(blob);
+  if(SHARE&&SHARE.url)URL.revokeObjectURL(SHARE.url);SHARE={file,url,name,title:(d.type==='FAC'?'Facture ':'Devis ')+d.n,preview:c.toDataURL('image/jpeg',0.7)};
+  const ok=!!(navigator.canShare&&navigator.canShare({files:[file]}));
+  modal((kind==='pdf'?'📄 ':'🖼️ ')+esc(name),`<img src="${SHARE.preview}" alt="Aperçu" style="width:100%;max-height:55vh;object-fit:contain;border:1px solid var(--ligne);border-radius:10px;background:#fff">
+   <p class="muted" style="font-size:13px">${ok?'Touchez « Partager » puis choisissez WhatsApp et le client.':'Téléchargez le fichier, puis joignez-le dans WhatsApp ou un e-mail.'}</p>`,
+   `${ok?'<button class="btn p" onclick="doShare()">📤 Partager</button>':''}<a class="btn" href="${url}" download="${esc(name)}">⬇️ Télécharger</a><button class="btn" onclick="closeModal()">Fermer</button>`);
+}
+function doShare(){if(!SHARE)return;navigator.share({files:[SHARE.file],title:SHARE.title}).catch(e=>{if(e&&e.name!=='AbortError')toast('Partage impossible : utilisez Télécharger');});}
+function shareBtns(id){return `<div class="row" style="margin-bottom:10px"><button class="btn o" style="flex:1" onclick="prepShare('${id}','pdf')">📄 Facture en PDF</button><button class="btn o" style="flex:1" onclick="prepShare('${id}','img')">🖼️ Facture en image</button></div>`;}
 
 /* ---------- WHATSAPP ---------- */
 function waNum(t){let n=String(t||'').replace(/\D/g,'');if(n.startsWith('00'))n=n.slice(2);if(n.length===9&&/^[37]/.test(n))n='221'+n;return n.length>=8?n:'';}
@@ -640,11 +700,12 @@ function waModal(kind,id){
   const prop=waNum(D.settings.waProp);let cl='';
   if(kind==='doc'){const d=D.docs.find(x=>x.id===id);cl=client(d.clientId)?.tel||'';}
   if(kind==='ticket'){const s=D.sales.find(x=>x.id===id);cl=s.clientId?(client(s.clientId)?.tel||''):'';}
-  modal('📲 Envoyer par WhatsApp',`
+  modal('📲 Envoyer',`
+   ${kind==='doc'?shareBtns(id)+'<p class="muted" style="font-size:12.5px;margin:0 0 10px">Ou envoyer le résumé en message texte :</p>':''}
    ${prop?`<button class="btn p big" style="margin-bottom:8px" onclick="waSend('${prop}','${kind}','${id}')">Au propriétaire (+${prop})</button>`:`<div class="alert">Numéro WhatsApp du propriétaire non renseigné. <a href="#" onclick="go('params');return false">L'ajouter dans Paramètres</a></div>`}
    ${kind!=='z'&&waNum(cl)?`<button class="btn big" style="margin-bottom:8px" onclick="waSend('${waNum(cl)}','${kind}','${id}')">Au client (+${waNum(cl)})</button>`:''}
    <label>Autre numéro</label><div class="row"><input id="waOther" inputmode="tel" placeholder="77 123 45 67" style="flex:1"><button class="btn" onclick="const n=waNum(val('waOther'));if(!n){toast('Numéro invalide');return;}waSend(n,'${kind}','${id}')">Envoyer</button></div>
-   <p class="muted" style="font-size:13px">WhatsApp s'ouvre avec le message prêt : il reste à appuyer sur Envoyer. Pour joindre le PDF, imprimez d'abord la facture en PDF puis ajoutez-le dans la conversation.</p>`);
+   <p class="muted" style="font-size:13px">WhatsApp s'ouvre avec le message prêt : il reste à appuyer sur Envoyer. Le message texte ne contient pas de fichier : pour envoyer la facture elle-même, utilisez « Facture en PDF » ou « Facture en image ».</p>`);
 }
 function waSend(n,kind,id){const u='https://wa.me/'+n+'?text='+encodeURIComponent(waText(kind,id));const w=window.open(u,'_blank');if(!w)location.href=u;closeModal();}
 
