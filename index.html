@@ -164,7 +164,7 @@ const DKEY = 'jaay_data_v1';
 
 /* ---------- Données ---------- */
 function blank(){return{
-  settings:{nom:'Ma Boutique',adresse:'',tel:'',ninea:'',rc:'',logo:'',pied:'Merci de votre visite !',tva:0,pin:''},
+  settings:{nom:'Ma Boutique',adresse:'',tel:'',ninea:'',rc:'',logo:'',pied:'Merci de votre visite !',tva:0,pin:'',waProp:''},
   products:[],moves:[],sales:[],docs:[],clients:[],pays:[],exps:[],sessions:[],
   cnt:{TK:0,FAC:0,DEV:0},lic:{key:'',nom:'',code:''},first:Date.now(),seen:Date.now(),lastBackup:0};}
 function load(){try{const s=localStorage.getItem(DKEY);if(s){const o=JSON.parse(s),b=blank();o.settings=Object.assign(b.settings,o.settings||{});o.cnt=Object.assign(b.cnt,o.cnt||{});o.lic=Object.assign(b.lic,o.lic||{});return Object.assign(b,o);}}catch(e){}return blank();}
@@ -311,12 +311,12 @@ function validerVente(){
   D.sales.push(s);save();
   CART={lines:[],remise:0,mode:'especes',clientId:'',recu:''};
   render();
-  modal('✅ Vente enregistrée',`<p style="font-size:16px">Ticket <b>${s.n}</b> — Total <b>${fmt(s.total)}</b> (${MODES[s.mode]})</p>${s.mode==='especes'&&s.recu>s.total?`<div class="alert g" style="font-size:18px">Monnaie à rendre : <b>${fmt(s.recu-s.total)}</b></div>`:''}`,`<button class="btn" onclick="printTicket('${s.id}')">🖨️ Imprimer le ticket</button><button class="btn p" onclick="closeModal()">Nouvelle vente</button>`);
+  modal('✅ Vente enregistrée',`<p style="font-size:16px">Ticket <b>${s.n}</b> — Total <b>${fmt(s.total)}</b> (${MODES[s.mode]})</p>${s.mode==='especes'&&s.recu>s.total?`<div class="alert g" style="font-size:18px">Monnaie à rendre : <b>${fmt(s.recu-s.total)}</b></div>`:''}`,`<button class="btn" onclick="printTicket('${s.id}')">🖨️ Imprimer le ticket</button><button class="btn" onclick="waModal('ticket','${s.id}')">📲 WhatsApp</button><button class="btn p" onclick="closeModal()">Nouvelle vente</button>`);
 }
 function ventesDuJourHTML(){
   const t0=dayStart(Date.now()),l=D.sales.filter(s=>s.date>=t0).slice().reverse();
   if(!l.length)return'';
-  return`<h2>Tickets du jour</h2><div class="card tbl"><table><tr><th>N°</th><th>Heure</th><th>Mode</th><th class="n">Total</th><th></th></tr>${l.map(s=>`<tr style="${s.annule?'opacity:.5;text-decoration:line-through':''}"><td>${s.n}</td><td>${dstr(s.date).slice(11)}</td><td>${MODES[s.mode]}${s.clientId?'<br><small class="muted">'+esc(client(s.clientId)?.nom||'')+'</small>':''}</td><td class="n">${fmt(s.total)}</td><td class="n"><button class="btn sm" onclick="printTicket('${s.id}')">🖨️</button> ${s.annule?'':`<button class="btn sm d" onclick="annulerVente('${s.id}')">Annuler</button>`}</td></tr>`).join('')}</table></div>`;
+  return`<h2>Tickets du jour</h2><div class="card tbl"><table><tr><th>N°</th><th>Heure</th><th>Mode</th><th class="n">Total</th><th></th></tr>${l.map(s=>`<tr style="${s.annule?'opacity:.5;text-decoration:line-through':''}"><td>${s.n}</td><td>${dstr(s.date).slice(11)}</td><td>${MODES[s.mode]}${s.clientId?'<br><small class="muted">'+esc(client(s.clientId)?.nom||'')+'</small>':''}</td><td class="n">${fmt(s.total)}</td><td class="n"><button class="btn sm" onclick="printTicket('${s.id}')">🖨️</button> <button class="btn sm" onclick="waModal('ticket','${s.id}')">📲</button> ${s.annule?'':`<button class="btn sm d" onclick="annulerVente('${s.id}')">Annuler</button>`}</td></tr>`).join('')}</table></div>`;
 }
 function annulerVente(id){const s=D.sales.find(x=>x.id===id);if(!s||s.annule)return;if(!confirm('Annuler le ticket '+s.n+' ? Les articles seront remis en stock.'))return;s.annule=true;s.lines.forEach(l=>{const p=prod(l.pid);if(p){p.stock=+(p.stock+l.qte).toFixed(3);D.moves.push({id:uid(),date:Date.now(),pid:l.pid,type:'annulation',qte:l.qte,ref:s.n});}});save();toast('Ticket annulé');render();}
 function sessCalc(s){
@@ -341,7 +341,7 @@ function clotureModal(){
   </table><label>Espèces comptées dans le tiroir (F)</label><input id="compte" inputmode="numeric" oninput="document.getElementById('ecart').textContent=fmt(num(this.value)-${c.attendu})"><p>Écart : <b id="ecart">—</b></p>`,
   `<button class="btn" onclick="closeModal()">Annuler</button><button class="btn p" onclick="cloturer()">Clôturer et imprimer</button>`);
 }
-function cloturer(){const s=curSess();if(!s)return;if(val('compte')===''){toast('Saisissez les espèces comptées');return;}const c=sessCalc(s);s.close=Date.now();s.compte=num(val('compte'));s.attendu=c.attendu;save();closeModal();printZ(s);render();}
+function cloturer(){const s=curSess();if(!s)return;if(val('compte')===''){toast('Saisissez les espèces comptées');return;}const c=sessCalc(s);s.close=Date.now();s.compte=num(val('compte'));s.attendu=c.attendu;save();closeModal();render();modal('Caisse clôturée',`<p>Écart : <b>${fmt(s.compte-s.attendu)}</b></p>`,`<button class="btn" onclick="printZ(D.sessions.find(x=>x.id==='${s.id}'))">🖨️ Imprimer</button><button class="btn p" onclick="waModal('z','${s.id}')">📲 Envoyer au propriétaire</button>`);}
 
 /* ---------- STOCK ---------- */
 let SQ='',SF='',STAB='art';
@@ -409,7 +409,7 @@ V.docs=()=>{
   return`<div class="row"><h1 style="margin:0">Factures et devis</h1><span class="sp"></span><button class="btn" onclick="newDoc('DEV')">+ Devis</button><button class="btn p" onclick="newDoc('FAC')">+ Facture</button></div>
   <div class="chips" style="margin:12px 0">${[['','Tout'],['FAC','Factures'],['DEV','Devis'],['impayee','Impayées']].map(([k,t])=>`<span class="chip ${DF===k?'on':''}" onclick="DF='${k}';render()">${t}</span>`).join('')}</div>
   <div class="card tbl"><table><tr><th>N°</th><th>Date</th><th>Client</th><th class="n">Montant</th><th>État</th><th class="n"></th></tr>
-  ${l.map(d=>`<tr><td><b>${d.n}</b></td><td>${dday(d.date)}</td><td>${esc(d.clientNom)}</td><td class="n">${fmt(docTotals(d).ttc)}</td><td><span class="tag ${lab[d.statut][1]}">${lab[d.statut][0]}</span></td><td class="n" style="white-space:nowrap"><button class="btn sm" onclick="printDoc('${d.id}')">🖨️</button>
+  ${l.map(d=>`<tr><td><b>${d.n}</b></td><td>${dday(d.date)}</td><td>${esc(d.clientNom)}</td><td class="n">${fmt(docTotals(d).ttc)}</td><td><span class="tag ${lab[d.statut][1]}">${lab[d.statut][0]}</span></td><td class="n" style="white-space:nowrap"><button class="btn sm" onclick="printDoc('${d.id}')">🖨️</button> <button class="btn sm" onclick="waModal('doc','${d.id}')" title="WhatsApp">📲</button>
   ${d.statut==='impayee'?` <button class="btn sm p" onclick="payDocModal('${d.id}')">Encaisser</button>`:''}
   ${d.statut==='devis'?` <button class="btn sm" onclick="editDoc('${d.id}')">✎</button> <button class="btn sm p" onclick="convertir('${d.id}')">→ Facture</button>`:''}
   ${d.type==='FAC'&&d.statut!=='annulee'?` <button class="btn sm d" onclick="annulerDoc('${d.id}')">Annuler</button>`:''}
@@ -451,7 +451,7 @@ function saveDoc(){
     D.docs.push(DOC);
   }
   const id=DOC.id;save();closeModal();render();toast('Document enregistré');
-  modal('Document enregistré',`<p>${esc(D.docs.find(d=>d.id===id).n)} — ${fmt(docTotals(D.docs.find(d=>d.id===id)).ttc)}</p>`,`<button class="btn" onclick="closeModal()">Fermer</button><button class="btn p" onclick="printDoc('${id}')">🖨️ Imprimer / PDF</button>`);
+  modal('Document enregistré',`<p>${esc(D.docs.find(d=>d.id===id).n)} — ${fmt(docTotals(D.docs.find(d=>d.id===id)).ttc)}</p>`,`<button class="btn" onclick="closeModal()">Fermer</button><button class="btn" onclick="waModal('doc','${id}')">📲 WhatsApp</button><button class="btn p" onclick="printDoc('${id}')">🖨️ Imprimer / PDF</button>`);
 }
 function sortirStockDoc(d){d.stockOut=true;d.lines.forEach(l=>{const p=l.pid&&prod(l.pid);if(p){p.stock=+(p.stock-l.qte).toFixed(3);D.moves.push({id:uid(),date:Date.now(),pid:p.id,type:'facture',qte:-l.qte,ref:d.n});}});}
 function convertir(id){
@@ -526,7 +526,7 @@ V.rapports=()=>{
    <div class="card"><h2 style="margin-top:0">Par mode de paiement</h2><table>${Object.entries(pm).map(([k,x])=>`<tr><td>${MODES[k]||'Factures impayées'}</td><td class="n">${fmt(x)}</td></tr>`).join('')||'<tr><td class="muted">—</td></tr>'}</table></div>
    <div class="card"><h2 style="margin-top:0">Meilleures ventes</h2><table><tr><th>Article</th><th class="n">Qté</th><th class="n">CA</th><th class="n">Marge</th></tr>${top.map(([k,x])=>`<tr><td>${esc(k)}</td><td class="n">${+x.q.toFixed(2)}</td><td class="n">${fmt(x.ca)}</td><td class="n">${fmt(x.m)}</td></tr>`).join('')||'<tr><td colspan="4" class="muted">—</td></tr>'}</table></div>
   </div>
-  <h2>Clôtures de caisse</h2><div class="card tbl"><table><tr><th>Ouverture</th><th>Clôture</th><th class="n">Attendu</th><th class="n">Compté</th><th class="n">Écart</th><th></th></tr>${D.sessions.filter(s=>s.close&&s.open<t&&s.close>=f).reverse().map(s=>`<tr><td>${dstr(s.open)}</td><td>${dstr(s.close)}</td><td class="n">${fmt(s.attendu)}</td><td class="n">${fmt(s.compte)}</td><td class="n" style="color:${s.compte-s.attendu<0?'var(--rouge)':'inherit'}">${fmt(s.compte-s.attendu)}</td><td class="n"><button class="btn sm" onclick="printZ(D.sessions.find(x=>x.id==='${s.id}'))">🖨️</button></td></tr>`).join('')||'<tr><td colspan="6" class="muted">Aucune clôture</td></tr>'}</table></div>`;
+  <h2>Clôtures de caisse</h2><div class="card tbl"><table><tr><th>Ouverture</th><th>Clôture</th><th class="n">Attendu</th><th class="n">Compté</th><th class="n">Écart</th><th></th></tr>${D.sessions.filter(s=>s.close&&s.open<t&&s.close>=f).reverse().map(s=>`<tr><td>${dstr(s.open)}</td><td>${dstr(s.close)}</td><td class="n">${fmt(s.attendu)}</td><td class="n">${fmt(s.compte)}</td><td class="n" style="color:${s.compte-s.attendu<0?'var(--rouge)':'inherit'}">${fmt(s.compte-s.attendu)}</td><td class="n"><button class="btn sm" onclick="printZ(D.sessions.find(x=>x.id==='${s.id}'))">🖨️</button> <button class="btn sm" onclick="waModal('z','${s.id}')">📲</button></td></tr>`).join('')||'<tr><td colspan="6" class="muted">Aucune clôture</td></tr>'}</table></div>`;
 };
 function dl(name,content,type){const b=new Blob([content],{type});const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},500);}
 function exportCSV(kind){
@@ -545,9 +545,10 @@ V.params=()=>{const s=D.settings,lic=plan().etat==='licence';return`<h1>Paramèt
  <label>Taux de TVA par défaut sur les factures (%)</label><input id="stv" inputmode="numeric" value="${s.tva||0}">
  <label>Message en bas des tickets et factures</label><input id="sp" value="${esc(s.pied)}">
  <label>Logo (pour les factures)</label><div class="row">${s.logo?`<img src="${s.logo}" style="max-height:50px;border:1px solid var(--ligne);border-radius:6px">`:''}<input type="file" accept="image/*" style="flex:1" onchange="setLogo(this.files[0])">${s.logo?`<button class="btn sm d" onclick="D.settings.logo='';save();render()">Retirer</button>`:''}</div>
+ <label>WhatsApp du propriétaire (reçoit factures, tickets et clôtures)</label><input id="swa" inputmode="tel" placeholder="77 123 45 67" value="${esc(s.waProp)}">
  <label>Code PIN de verrouillage (4 chiffres, vide = aucun)</label><input id="spin" inputmode="numeric" maxlength="6" value="${esc(s.pin)}">
  <div style="margin-top:14px"><button class="btn p" onclick="saveParams()">Enregistrer</button></div></div>`;};
-function saveParams(){const s=D.settings;if(plan().etat!=='licence')s.nom=val('sn')||'Ma Boutique';Object.assign(s,{adresse:val('sa'),tel:val('st'),ninea:val('sni'),rc:val('src'),tva:num(val('stv')),pied:val('sp'),pin:val('spin').replace(/\D/g,'')});save();toast('Paramètres enregistrés');render();}
+function saveParams(){const s=D.settings;if(plan().etat!=='licence')s.nom=val('sn')||'Ma Boutique';Object.assign(s,{adresse:val('sa'),tel:val('st'),ninea:val('sni'),rc:val('src'),tva:num(val('stv')),pied:val('sp'),pin:val('spin').replace(/\D/g,''),waProp:val('swa')});save();toast('Paramètres enregistrés');render();}
 function setLogo(f){if(!f)return;const r=new FileReader();r.onload=()=>{const img=new Image();img.onload=()=>{const k=Math.min(1,240/Math.max(img.width,img.height)),c=document.createElement('canvas');c.width=img.width*k;c.height=img.height*k;c.getContext('2d').drawImage(img,0,0,c.width,c.height);D.settings.logo=c.toDataURL('image/png');save();render();};img.src=r.result;};r.readAsDataURL(f);}
 
 /* ---------- LICENCE ---------- */
@@ -579,6 +580,39 @@ function restore(f){if(!f)return;const r=new FileReader();r.onload=()=>{try{cons
 
 /* ---------- PLUS (mobile) ---------- */
 V.plus=()=>`<h1>Plus</h1><div class="grid g2">${[['depenses','💸','Dépenses'],['rapports','📊','Rapports'],['params','⚙️','Paramètres de la boutique'],['licence','🔑','Licence'],['sauvegarde','💾','Sauvegarde / restauration']].map(([v,i,l])=>`<button class="card btn" style="justify-content:flex-start;padding:16px;font-size:16px" onclick="go('${v}')">${i} ${l}</button>`).join('')}</div>`;
+
+/* ---------- WHATSAPP ---------- */
+function waNum(t){let n=String(t||'').replace(/\D/g,'');if(n.startsWith('00'))n=n.slice(2);if(n.length===9&&/^[37]/.test(n))n='221'+n;return n.length>=8?n:'';}
+function waText(kind,id){
+  const S=D.settings,L=['*'+S.nom+'*'];
+  if(kind==='doc'){const d=D.docs.find(x=>x.id===id),t=docTotals(d);
+    L.push((d.type==='FAC'?'FACTURE':'DEVIS')+' N° '+d.n,'Date : '+dday(d.date),'Client : '+d.clientNom,'');
+    d.lines.forEach(l=>L.push('• '+l.nom+' : '+l.qte+' x '+fmt(l.pu)+' = '+fmt(l.qte*l.pu)));
+    L.push('');if(d.remise)L.push('Remise : -'+fmt(d.remise));if(d.tva)L.push('TVA '+d.tva+' % : '+fmt(t.tva));
+    L.push('*Total : '+fmt(t.ttc)+'*','('+enLettres(t.ttc)+' francs CFA)');
+    if(d.type==='FAC')L.push('Statut : '+(d.statut==='payee'?'Payée ('+MODES[d.paidMode]+')':d.statut==='annulee'?'ANNULÉE':'Impayée'));
+  }else if(kind==='ticket'){const s=D.sales.find(x=>x.id===id);
+    L.push('Ticket '+s.n,'Date : '+dstr(s.date));if(s.clientId)L.push('Client : '+(client(s.clientId)?.nom||''));L.push('');
+    s.lines.forEach(l=>L.push('• '+l.nom+' : '+l.qte+' x '+fmt(l.pu)+' = '+fmt(l.qte*l.pu)));
+    L.push('');if(s.remise)L.push('Remise : -'+fmt(s.remise));L.push('*Total : '+fmt(s.total)+'*','Paiement : '+MODES[s.mode]);if(s.annule)L.push('*** ANNULÉ ***');
+  }else{const s=D.sessions.find(x=>x.id===id),c=sessCalc(s);
+    L.push('CLÔTURE DE CAISSE','Du '+dstr(s.open)+' au '+dstr(s.close),'','Fond : '+fmt(s.fond),'Ventes espèces : '+fmt(c.ve),'Rembours. clients : '+fmt(c.rb),'Factures encaissées : '+fmt(c.fp),'Dépenses : -'+fmt(c.dep));
+    Object.entries(c.autres).forEach(([k,v])=>L.push('Ventes '+MODES[k]+' : '+fmt(v)));
+    L.push('','*Attendu : '+fmt(s.attendu)+'*','*Compté : '+fmt(s.compte)+'*','*Écart : '+fmt(s.compte-s.attendu)+'*');}
+  if(S.pied&&kind!=='z')L.push('',S.pied);
+  return L.join('\n');
+}
+function waModal(kind,id){
+  const prop=waNum(D.settings.waProp);let cl='';
+  if(kind==='doc'){const d=D.docs.find(x=>x.id===id);cl=client(d.clientId)?.tel||'';}
+  if(kind==='ticket'){const s=D.sales.find(x=>x.id===id);cl=s.clientId?(client(s.clientId)?.tel||''):'';}
+  modal('📲 Envoyer par WhatsApp',`
+   ${prop?`<button class="btn p big" style="margin-bottom:8px" onclick="waSend('${prop}','${kind}','${id}')">Au propriétaire (+${prop})</button>`:`<div class="alert">Numéro WhatsApp du propriétaire non renseigné. <a href="#" onclick="go('params');return false">L'ajouter dans Paramètres</a></div>`}
+   ${kind!=='z'&&waNum(cl)?`<button class="btn big" style="margin-bottom:8px" onclick="waSend('${waNum(cl)}','${kind}','${id}')">Au client (+${waNum(cl)})</button>`:''}
+   <label>Autre numéro</label><div class="row"><input id="waOther" inputmode="tel" placeholder="77 123 45 67" style="flex:1"><button class="btn" onclick="const n=waNum(val('waOther'));if(!n){toast('Numéro invalide');return;}waSend(n,'${kind}','${id}')">Envoyer</button></div>
+   <p class="muted" style="font-size:13px">WhatsApp s'ouvre avec le message prêt : il reste à appuyer sur Envoyer. Pour joindre le PDF, imprimez d'abord la facture en PDF puis ajoutez-le dans la conversation.</p>`);
+}
+function waSend(n,kind,id){const u='https://wa.me/'+n+'?text='+encodeURIComponent(waText(kind,id));const w=window.open(u,'_blank');if(!w)location.href=u;closeModal();}
 
 /* ---------- IMPRESSION ---------- */
 function enLettres(n){
