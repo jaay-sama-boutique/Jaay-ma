@@ -680,7 +680,7 @@ function printDoc(id){
   <table class="tot">${d.remise?`<tr><td>Sous-total</td><td class="n">${fmt(t.ht+d.remise)}</td></tr><tr><td>Remise</td><td class="n">-${fmt(d.remise)}</td></tr>`:''}<tr><td>Total HT</td><td class="n">${fmt(t.ht)}</td></tr>${d.tva?`<tr><td>TVA ${d.tva} %</td><td class="n">${fmt(t.tva)}</td></tr>`:''}<tr><td><b>Total TTC</b></td><td class="n"><b>${fmt(t.ttc)}</b></td></tr></table>
   <p>Arrêté${d.type==='FAC'?'e la présente facture':' le présent devis'} à la somme de : <b>${enLettres(t.ttc)} francs CFA</b>.</p>
   ${d.notes?`<p><small>${esc(d.notes).replace(/\n/g,'<br>')}</small></p>`:''}
-  ${(d.statut==='impayee'||d.statut==='devis')&&(payLines().length||docLink(d))?`<div style="border:1px solid #ccc;border-radius:6px;padding:8px 12px;margin-top:10px"><b>Pour payer</b>${payLines().map(x=>`<br>${x[0]} : ${esc(x[1])}`).join('')}${docLink(d)?`<br>Payer avec Wave : <span style="word-break:break-all">${esc(docLink(d))}</span>`:''}</div>`:''}
+  ${(d.statut==='impayee'||d.statut==='devis')&&payLines().length?`<div style="border:1px solid #ccc;border-radius:6px;padding:8px 12px;margin-top:10px"><b>Pour payer</b>${payLines().map(x=>`<br>${x[0]} : ${esc(x[1])}`).join('')}</div>`:''}
   <div style="display:flex;justify-content:space-between;margin-top:40px"><span>${d.type==='DEV'?'Bon pour accord (client)':''}</span><span>Cachet et signature</span></div>
   <div class="ft">${esc(s.pied)}</div>`,'a4');
 }
