@@ -164,7 +164,7 @@ const DKEY = 'jaay_data_v1';
 
 /* ---------- Données ---------- */
 function blank(){return{
-  settings:{nom:'Ma Boutique',adresse:'',tel:'',ninea:'',rc:'',logo:'',pied:'Merci de votre visite !',tva:0,pin:'',waProp:''},
+  settings:{nom:'Ma Boutique',adresse:'',tel:'',ninea:'',rc:'',logo:'',pied:'Merci de votre visite !',tva:0,pin:'',waProp:'',waveNum:'',omNum:'',waveLink:''},
   products:[],moves:[],sales:[],docs:[],clients:[],pays:[],exps:[],sessions:[],
   cnt:{TK:0,FAC:0,DEV:0},lic:{key:'',nom:'',code:''},first:Date.now(),seen:Date.now(),lastBackup:0};}
 function load(){try{const s=localStorage.getItem(DKEY);if(s){const o=JSON.parse(s),b=blank();o.settings=Object.assign(b.settings,o.settings||{});o.cnt=Object.assign(b.cnt,o.cnt||{});o.lic=Object.assign(b.lic,o.lic||{});return Object.assign(b,o);}}catch(e){}return blank();}
@@ -410,7 +410,7 @@ V.docs=()=>{
   <div class="chips" style="margin:12px 0">${[['','Tout'],['FAC','Factures'],['DEV','Devis'],['impayee','Impayées']].map(([k,t])=>`<span class="chip ${DF===k?'on':''}" onclick="DF='${k}';render()">${t}</span>`).join('')}</div>
   <div class="card tbl"><table><tr><th>N°</th><th>Date</th><th>Client</th><th class="n">Montant</th><th>État</th><th class="n"></th></tr>
   ${l.map(d=>`<tr><td><b>${d.n}</b></td><td>${dday(d.date)}</td><td>${esc(d.clientNom)}</td><td class="n">${fmt(docTotals(d).ttc)}</td><td><span class="tag ${lab[d.statut][1]}">${lab[d.statut][0]}</span></td><td class="n" style="white-space:nowrap"><button class="btn sm" onclick="printDoc('${d.id}')">🖨️</button> <button class="btn sm" onclick="waModal('doc','${d.id}')" title="WhatsApp">📲</button>
-  ${d.statut==='impayee'?` <button class="btn sm p" onclick="payDocModal('${d.id}')">Encaisser</button>`:''}
+  ${d.statut==='impayee'?` <button class="btn sm" style="background:#1DC8FF;border-color:#1DC8FF;color:#fff" onclick="demModal('${d.id}')">Wave</button> <button class="btn sm p" onclick="payDocModal('${d.id}')">Encaisser</button>`:''}
   ${d.statut==='devis'?` <button class="btn sm" onclick="editDoc('${d.id}')">✎</button> <button class="btn sm p" onclick="convertir('${d.id}')">→ Facture</button>`:''}
   ${d.type==='FAC'&&d.statut!=='annulee'?` <button class="btn sm d" onclick="annulerDoc('${d.id}')">Annuler</button>`:''}
   ${d.statut==='devis'?` <button class="btn sm d" onclick="delDoc('${d.id}')">🗑</button>`:''}</td></tr>`).join('')||'<tr><td colspan="6" class="muted">Aucun document</td></tr>'}</table></div>`;
@@ -545,10 +545,15 @@ V.params=()=>{const s=D.settings,lic=plan().etat==='licence';return`<h1>Paramèt
  <label>Taux de TVA par défaut sur les factures (%)</label><input id="stv" inputmode="numeric" value="${s.tva||0}">
  <label>Message en bas des tickets et factures</label><input id="sp" value="${esc(s.pied)}">
  <label>Logo (pour les factures)</label><div class="row">${s.logo?`<img src="${s.logo}" style="max-height:50px;border:1px solid var(--ligne);border-radius:6px">`:''}<input type="file" accept="image/*" style="flex:1" onchange="setLogo(this.files[0])">${s.logo?`<button class="btn sm d" onclick="D.settings.logo='';save();render()">Retirer</button>`:''}</div>
+ <h2>Recevoir les paiements</h2><p class="muted" style="font-size:13px;margin:0">Ces informations apparaissent sur les factures et dans les demandes de paiement envoyées aux clients.</p>
+ <div class="grid g2" style="gap:0 10px"><div><label>Numéro Wave</label><input id="swn" inputmode="tel" value="${esc(s.waveNum)}"></div><div><label>Numéro Orange Money</label><input id="som" inputmode="tel" value="${esc(s.omNum)}"></div></div>
+ <label>Lien de paiement Wave Business (facultatif)</label><input id="swl" inputmode="url" placeholder="https://pay.wave.com/m/..." value="${esc(s.waveLink)}">
+ <p class="muted" style="font-size:12.5px;margin:4px 0 0">Collez votre lien marchand Wave (pay.wave.com/m/…). Pour chaque facture, le montant du lien est remplacé automatiquement par le montant à payer.</p>
+ <h2>Propriétaire</h2>
  <label>WhatsApp du propriétaire (reçoit factures, tickets et clôtures)</label><input id="swa" inputmode="tel" placeholder="77 123 45 67" value="${esc(s.waProp)}">
  <label>Code PIN de verrouillage (4 chiffres, vide = aucun)</label><input id="spin" inputmode="numeric" maxlength="6" value="${esc(s.pin)}">
  <div style="margin-top:14px"><button class="btn p" onclick="saveParams()">Enregistrer</button></div></div>`;};
-function saveParams(){const s=D.settings;if(plan().etat!=='licence')s.nom=val('sn')||'Ma Boutique';Object.assign(s,{adresse:val('sa'),tel:val('st'),ninea:val('sni'),rc:val('src'),tva:num(val('stv')),pied:val('sp'),pin:val('spin').replace(/\D/g,''),waProp:val('swa')});save();toast('Paramètres enregistrés');render();}
+function saveParams(){const s=D.settings;if(val('swl')&&!okLink(val('swl'))){toast('Le lien Wave doit commencer par https://');return;}if(plan().etat!=='licence')s.nom=val('sn')||'Ma Boutique';Object.assign(s,{adresse:val('sa'),tel:val('st'),ninea:val('sni'),rc:val('src'),tva:num(val('stv')),pied:val('sp'),pin:val('spin').replace(/\D/g,''),waProp:val('swa'),waveNum:val('swn'),omNum:val('som'),waveLink:okLink(val('swl'))?val('swl'):''});save();toast('Paramètres enregistrés');render();}
 function setLogo(f){if(!f)return;const r=new FileReader();r.onload=()=>{const img=new Image();img.onload=()=>{const k=Math.min(1,240/Math.max(img.width,img.height)),c=document.createElement('canvas');c.width=img.width*k;c.height=img.height*k;c.getContext('2d').drawImage(img,0,0,c.width,c.height);D.settings.logo=c.toDataURL('image/png');save();render();};img.src=r.result;};r.readAsDataURL(f);}
 
 /* ---------- LICENCE ---------- */
@@ -581,6 +586,34 @@ function restore(f){if(!f)return;const r=new FileReader();r.onload=()=>{try{cons
 /* ---------- PLUS (mobile) ---------- */
 V.plus=()=>`<h1>Plus</h1><div class="grid g2">${[['depenses','💸','Dépenses'],['rapports','📊','Rapports'],['params','⚙️','Paramètres de la boutique'],['licence','🔑','Licence'],['sauvegarde','💾','Sauvegarde / restauration']].map(([v,i,l])=>`<button class="card btn" style="justify-content:flex-start;padding:16px;font-size:16px" onclick="go('${v}')">${i} ${l}</button>`).join('')}</div>`;
 
+/* ---------- PAIEMENT WAVE ---------- */
+const okLink=u=>/^https:\/\/[^\s"'<>]+$/.test(u||'');
+function withAmt(u,a){try{const x=new URL(u);a=Math.round(a);if(/(^|\.)wave\.com$/i.test(x.hostname)&&a>0){x.searchParams.set('amount',String(a));return x.toString();}}catch(e){}return u;}
+function docLink(d){const b=okLink(d.lien)?d.lien:okLink(D.settings.waveLink)?D.settings.waveLink:'';return b?withAmt(b,docTotals(d).ttc):'';}
+function payLines(){const S=D.settings,L=[];if(S.waveNum)L.push(['Wave',S.waveNum]);if(S.omNum)L.push(['Orange Money',S.omNum]);return L;}
+function demTxt(d){const S=D.settings,m=docTotals(d).ttc,l=docLink(d),L=['Bonjour '+d.clientNom+',','',S.nom+' vous demande le règlement de la facture N° '+d.n+' du '+dday(d.date)+'.','*Montant à payer : '+fmt(m)+'*',''];
+ if(l)L.push('👉 Payez en un clic avec Wave (le montant s\'affiche, vous confirmez avec votre code) :',l,'');
+ const alt=[];if(S.waveNum)alt.push('Wave au '+S.waveNum);if(S.omNum)alt.push('Orange Money au '+S.omNum);
+ if(alt.length)L.push((l?'Ou envoyez ':'Envoyez ')+fmt(m)+' par '+alt.join(', ou ')+', en indiquant la référence '+d.n+'.');
+ L.push('','Merci de nous confirmer votre paiement.');return L.join('\n');}
+function demModal(id){
+  const d=D.docs.find(x=>x.id===id),c=client(d.clientId)||{},tel=waNum(c.tel),l=docLink(d);
+  modal('Demander le paiement — '+esc(d.n),`<p>Montant : <b>${fmt(docTotals(d).ttc)}</b> · Client : <b>${esc(d.clientNom)}</b></p>
+   <label>Lien de paiement Wave pour cette facture (facultatif si défini dans Paramètres)</label><input id="dl" inputmode="url" placeholder="https://pay.wave.com/m/..." value="${esc(d.lien||'')}" onchange="setDocLien('${id}',this.value)">
+   ${l?`<p class="muted" style="font-size:12.5px;word-break:break-all">Lien envoyé, montant ajusté automatiquement à <b>${fmt(docTotals(d).ttc)}</b> :<br><a href="${esc(l)}" target="_blank" rel="noopener">${esc(l)}</a></p>`:`<div class="alert" style="font-size:13px">Pas de lien Wave : le message donnera vos numéros Wave / Orange Money. <a href="#" onclick="go('params');return false">Ajouter le lien dans Paramètres</a></div>`}
+   <label>Téléphone du client</label><input id="dtel" inputmode="tel" value="${esc(c.tel||'')}" placeholder="77 123 45 67">
+   <div class="mf" style="justify-content:stretch"><button class="btn p" style="flex:1" onclick="demSend('${id}','wa')">📲 WhatsApp</button><button class="btn" style="flex:1" onclick="demSend('${id}','sms')">✉️ SMS</button>${l?`<button class="btn" style="flex:1" onclick="copyTxt(docLink(D.docs.find(x=>x.id==='${id}')))">🔗 Copier le lien</button>`:''}</div>
+   <p class="muted" style="font-size:12.5px">Quand le client a payé, touchez « Encaisser » sur la facture pour la marquer payée.</p>`);
+}
+function setDocLien(id,v){v=v.trim();if(v&&!okLink(v)){toast('Le lien doit commencer par https://');return;}D.docs.find(x=>x.id===id).lien=v;save();demModal(id);}
+function demSend(id,how){
+  const d=D.docs.find(x=>x.id===id),n=waNum(val('dtel'));if(!n){toast('Numéro du client invalide');return;}
+  const c=client(d.clientId);if(c&&!c.tel){c.tel=val('dtel');save();}
+  const t=demTxt(d);const u=how==='wa'?'https://wa.me/'+n+'?text='+encodeURIComponent(t):'sms:+'+n+'?&body='+encodeURIComponent(t.replace(/\*/g,''));
+  if(how==='wa'){const w=window.open(u,'_blank');if(!w)location.href=u;}else location.href=u;closeModal();
+}
+function copyTxt(t){try{navigator.clipboard.writeText(t).then(()=>toast('Lien copié'),()=>prompt('Copiez le lien :',t));}catch(e){prompt('Copiez le lien :',t);}}
+
 /* ---------- WHATSAPP ---------- */
 function waNum(t){let n=String(t||'').replace(/\D/g,'');if(n.startsWith('00'))n=n.slice(2);if(n.length===9&&/^[37]/.test(n))n='221'+n;return n.length>=8?n:'';}
 function waText(kind,id){
@@ -591,6 +624,7 @@ function waText(kind,id){
     L.push('');if(d.remise)L.push('Remise : -'+fmt(d.remise));if(d.tva)L.push('TVA '+d.tva+' % : '+fmt(t.tva));
     L.push('*Total : '+fmt(t.ttc)+'*','('+enLettres(t.ttc)+' francs CFA)');
     if(d.type==='FAC')L.push('Statut : '+(d.statut==='payee'?'Payée ('+MODES[d.paidMode]+')':d.statut==='annulee'?'ANNULÉE':'Impayée'));
+    if(d.statut==='impayee'||d.statut==='devis'){const pl=payLines(),lk=docLink(d);if(pl.length||lk){L.push('','*Pour payer :*');pl.forEach(x=>L.push(x[0]+' : '+x[1]));if(lk)L.push('Payer avec Wave : '+lk);}}
   }else if(kind==='ticket'){const s=D.sales.find(x=>x.id===id);
     L.push('Ticket '+s.n,'Date : '+dstr(s.date));if(s.clientId)L.push('Client : '+(client(s.clientId)?.nom||''));L.push('');
     s.lines.forEach(l=>L.push('• '+l.nom+' : '+l.qte+' x '+fmt(l.pu)+' = '+fmt(l.qte*l.pu)));
@@ -646,6 +680,7 @@ function printDoc(id){
   <table class="tot">${d.remise?`<tr><td>Sous-total</td><td class="n">${fmt(t.ht+d.remise)}</td></tr><tr><td>Remise</td><td class="n">-${fmt(d.remise)}</td></tr>`:''}<tr><td>Total HT</td><td class="n">${fmt(t.ht)}</td></tr>${d.tva?`<tr><td>TVA ${d.tva} %</td><td class="n">${fmt(t.tva)}</td></tr>`:''}<tr><td><b>Total TTC</b></td><td class="n"><b>${fmt(t.ttc)}</b></td></tr></table>
   <p>Arrêté${d.type==='FAC'?'e la présente facture':' le présent devis'} à la somme de : <b>${enLettres(t.ttc)} francs CFA</b>.</p>
   ${d.notes?`<p><small>${esc(d.notes).replace(/\n/g,'<br>')}</small></p>`:''}
+  ${(d.statut==='impayee'||d.statut==='devis')&&(payLines().length||docLink(d))?`<div style="border:1px solid #ccc;border-radius:6px;padding:8px 12px;margin-top:10px"><b>Pour payer</b>${payLines().map(x=>`<br>${x[0]} : ${esc(x[1])}`).join('')}${docLink(d)?`<br>Payer avec Wave : <span style="word-break:break-all">${esc(docLink(d))}</span>`:''}</div>`:''}
   <div style="display:flex;justify-content:space-between;margin-top:40px"><span>${d.type==='DEV'?'Bon pour accord (client)':''}</span><span>Cachet et signature</span></div>
   <div class="ft">${esc(s.pied)}</div>`,'a4');
 }
