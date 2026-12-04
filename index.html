@@ -422,13 +422,13 @@ V.docs=()=>{
   ${(d.type==='FAC'||d.type==='BL')&&d.statut!=='annulee'?` <button class="btn sm d" onclick="annulerDoc('${d.id}')">Annuler</button>`:''}
   ${d.statut==='devis'?` <button class="btn sm d" onclick="delDoc('${d.id}')">🗑</button>`:''}</td></tr>`).join('')||'<tr><td colspan="6" class="muted">Aucun document</td></tr>'}</table></div>`;
 };
-function newDoc(type){DOC={id:'',type,date:Date.now(),clientId:'',clientNom:'',lines:[],remise:0,tva:type==='BL'?0:(D.settings.tva||0),notes:'',stockOut:true,livAdr:'',livreur:''};docModal();}
+function newDoc(type){DOC={id:'',type,date:Date.now(),clientId:'',clientNom:'',lines:[{pid:null,nom:'',qte:1,pu:0,pa:0}],remise:0,tva:type==='BL'?0:(D.settings.tva||0),notes:'',stockOut:false,livAdr:'',livreur:''};docModal();}
 function editDoc(id){DOC=JSON.parse(JSON.stringify(D.docs.find(d=>d.id===id)));docModal();}
 function blFromFac(id){
   const f=D.docs.find(x=>x.id===id),c=client(f.clientId)||{};
   const deja=D.docs.filter(d=>d.type==='BL'&&d.origine===f.n&&d.statut!=='annulee');
   if(deja.length&&!confirm('Un bordereau existe déjà pour '+f.n+' ('+deja.map(d=>d.n).join(', ')+'). En créer un autre (livraison partielle) ?'))return;
-  DOC={id:'',type:'BL',date:Date.now(),clientId:f.clientId,clientNom:f.clientNom,lines:f.lines.map(l=>({pid:l.pid,nom:l.nom,qte:l.qte,pu:l.pu,pa:l.pa})),remise:0,tva:0,notes:'',stockOut:!f.stockOut,origine:f.n,livAdr:c.adresse||'',livreur:''};
+  DOC={id:'',type:'BL',date:Date.now(),clientId:f.clientId,clientNom:f.clientNom,lines:f.lines.map(l=>({pid:l.pid,nom:l.nom,qte:l.qte,pu:l.pu,pa:l.pa})),remise:0,tva:0,notes:'',stockOut:false,origine:f.n,livAdr:c.adresse||'',livreur:''};
   docModal();
 }
 function docModal(){
@@ -436,21 +436,23 @@ function docModal(){
   modal(DT[DOC.type].lab+(DOC.n?' '+DOC.n:'')+(DOC.origine&&!DOC.n?' <small class="muted" style="font-weight:400;font-size:14px">&nbsp;(réf. '+esc(DOC.origine)+')</small>':''),`
   <div class="grid g2" style="gap:0 10px"><div><label>Client *</label><input id="dcl" list="dcls" value="${esc(DOC.clientNom)}" onchange="docClient(this.value)" placeholder="Nom du client"><datalist id="dcls">${D.clients.map(c=>`<option value="${esc(c.nom)}">`).join('')}</datalist></div>
   <div><label>Date</label><input type="date" value="${isoDay(DOC.date)}" onchange="DOC.date=new Date(this.value+'T12:00').getTime()||Date.now()"></div></div>
-  <label>Ajouter un article du stock</label><input list="dprods" placeholder="Tapez le nom de l'article…" onchange="docAddProd(this.value)"><datalist id="dprods">${D.products.map(p=>`<option value="${esc(p.nom)}">`).join('')}</datalist>
-  <div class="tbl" style="margin-top:8px"><table><tr><th>Désignation</th><th class="n">${bl?'Qté livrée':'Qté'}</th>${bl?'':'<th class="n">P.U.</th><th class="n">Total</th>'}<th></th></tr>
-  ${DOC.lines.map((l,i)=>`<tr><td><input value="${esc(l.nom)}" onchange="DOC.lines[${i}].nom=this.value"></td><td class="n"><input style="width:70px" inputmode="decimal" value="${l.qte}" onchange="DOC.lines[${i}].qte=num(this.value)||1;docModal()"></td>${bl?'':`<td class="n"><input style="width:100px" inputmode="numeric" value="${l.pu}" onchange="DOC.lines[${i}].pu=num(this.value);docModal()"></td><td class="n">${fmt(l.pu*l.qte)}</td>`}<td><button class="btn sm d" onclick="DOC.lines.splice(${i},1);docModal()">×</button></td></tr>`).join('')||`<tr><td colspan="${bl?3:5}" class="muted">Aucune ligne</td></tr>`}
-  </table></div><button class="btn sm" style="margin-top:6px" onclick="DOC.lines.push({pid:null,nom:'',qte:1,pu:0,pa:0});docModal()">+ Ligne libre${bl?'':' (service, transport…)'}</button>
+  <p class="muted" style="font-size:13px;margin:10px 0 0">Écrivez librement chaque produit ou service, sa quantité${bl?'':' et son prix'}.</p>
+  <div class="tbl" style="margin-top:6px"><table><tr><th>Désignation</th><th class="n">${bl?'Qté livrée':'Qté'}</th>${bl?'':'<th class="n">P.U.</th><th class="n">Total</th>'}<th></th></tr>
+  ${DOC.lines.map((l,i)=>`<tr><td><input value="${esc(l.nom)}" placeholder="Désignation" onchange="DOC.lines[${i}].nom=this.value">${l.pid?'<small class="muted">📦 lié au stock</small>':''}</td><td class="n"><input style="width:70px" inputmode="decimal" value="${l.qte}" onchange="DOC.lines[${i}].qte=num(this.value)||1;docModal()"></td>${bl?'':`<td class="n"><input style="width:100px" inputmode="numeric" value="${l.pu}" onchange="DOC.lines[${i}].pu=num(this.value);docModal()"></td><td class="n">${fmt(l.pu*l.qte)}</td>`}<td><button class="btn sm d" onclick="DOC.lines.splice(${i},1);docModal()">×</button></td></tr>`).join('')||`<tr><td colspan="${bl?3:5}" class="muted">Aucune ligne</td></tr>`}
+  </table></div><div class="row" style="margin-top:6px"><button class="btn sm p" onclick="docSync();DOC.lines.push({pid:null,nom:'',qte:1,pu:0,pa:0});docModal();setTimeout(()=>{const r=document.querySelectorAll('#mBody tr td:first-child input');r[r.length-1]&&r[r.length-1].focus()},60)">+ Ajouter une ligne</button>
+  ${D.products.length?`<details style="flex:1;min-width:200px" ${DOC.lines.some(l=>l.pid)?'open':''}><summary class="muted" style="cursor:pointer;font-size:13px">📦 Prendre un article du stock (facultatif)</summary><input list="dprods" placeholder="Nom de l'article en stock…" onchange="docSync();docAddProd(this.value)" style="margin-top:6px"><datalist id="dprods">${D.products.map(p=>`<option value="${esc(p.nom)}">`).join('')}</datalist></details>`:''}</div>
   ${bl?`<div class="grid g2" style="gap:0 10px"><div><label>Adresse de livraison</label><input value="${esc(DOC.livAdr||'')}" onchange="DOC.livAdr=this.value"></div><div><label>Livreur / véhicule</label><input value="${esc(DOC.livreur||'')}" placeholder="Nom, immatriculation…" onchange="DOC.livreur=this.value"></div></div>`
   :`<div class="grid g2" style="gap:0 10px"><div><label>Remise (F)</label><input inputmode="numeric" value="${DOC.remise||''}" onchange="DOC.remise=num(this.value);docModal()"></div><div><label>TVA (%)</label><input inputmode="numeric" value="${DOC.tva||0}" onchange="DOC.tva=num(this.value);docModal()"></div></div>`}
   <label>${bl?'Observations':DOC.type==='DEV'?'Notes / conditions (validité, délai de livraison…)':'Notes / conditions'}</label><textarea rows="2" onchange="DOC.notes=this.value">${esc(DOC.notes)}</textarea>
-  ${(DOC.type==='FAC'||bl)&&!DOC.id?`<label style="display:flex;gap:8px;align-items:center;color:var(--txt)"><input type="checkbox" style="width:auto" ${DOC.stockOut?'checked':''} onchange="DOC.stockOut=this.checked"> Sortir les articles du stock${bl&&DOC.origine&&!DOC.stockOut?' <small class="muted">(déjà sortis avec la facture)</small>':''}</label>`:''}
+  ${(DOC.type==='FAC'||bl)&&!DOC.id&&DOC.lines.some(l=>l.pid)?`<label style="display:flex;gap:8px;align-items:center;color:var(--txt)"><input type="checkbox" style="width:auto" ${DOC.stockOut?'checked':''} onchange="DOC.stockOut=this.checked"> Déduire du stock les articles 📦 liés au stock</label>`:''}
   ${bl?`<p class="muted" style="margin:10px 0 0">Total : <b>${nbArt(DOC)}</b> article(s)</p>`:`<table class="tot" style="margin-top:10px"><tr><td>Total HT</td><td class="n">${fmt(t.ht)}</td></tr>${DOC.tva?`<tr><td>TVA ${DOC.tva}%</td><td class="n">${fmt(t.tva)}</td></tr>`:''}<tr><td><b>Total TTC</b></td><td class="n"><b>${fmt(t.ttc)}</b></td></tr></table>`}`,
   `<button class="btn" onclick="closeModal()">Annuler</button><button class="btn p" onclick="saveDoc()">Enregistrer</button>`);
 }
 function docClient(v){DOC.clientNom=v.trim();const c=D.clients.find(c=>norm(c.nom)===norm(v));DOC.clientId=c?c.id:'';}
-function docAddProd(v){const p=D.products.find(p=>p.nom===v)||D.products.find(p=>norm(p.nom).includes(norm(v)));if(!p){toast('Article introuvable');return;}const l=DOC.lines.find(l=>l.pid===p.id);if(l)l.qte++;else DOC.lines.push({pid:p.id,nom:p.nom,qte:1,pu:p.pv,pa:p.pa});docModal();}
+function docAddProd(v){const p=D.products.find(p=>p.nom===v)||D.products.find(p=>norm(p.nom).includes(norm(v)));if(!p){toast('Article introuvable');return;}const l=DOC.lines.find(l=>l.pid===p.id);if(l)l.qte++;else{DOC.lines=DOC.lines.filter(x=>x.nom||x.pu);DOC.lines.push({pid:p.id,nom:p.nom,qte:1,pu:p.pv,pa:p.pa});}docModal();}
+function docSync(){const r=document.querySelectorAll('#mBody tr td:first-child input');r.forEach((e,i)=>{if(DOC.lines[i])DOC.lines[i].nom=e.value;});}
 function saveDoc(){
-  docClient(val('dcl')||DOC.clientNom);
+  docSync();docClient(val('dcl')||DOC.clientNom);
   if(!DOC.clientNom){toast('Indiquez le client');return;}
   DOC.lines=DOC.lines.filter(l=>l.nom&&l.qte>0);
   if(!DOC.lines.length){toast('Ajoutez au moins une ligne');return;}
@@ -472,9 +474,10 @@ function sortirStockDoc(d){d.stockOut=true;d.lines.forEach(l=>{const p=l.pid&&pr
 function convertir(id){
   const dv=D.docs.find(d=>d.id===id);
   const need={};dv.lines.forEach(l=>{if(l.pid)need[l.pid]=(need[l.pid]||0)+l.qte;});
-  let ok=true;for(const k in need){const p=prod(k);if(p&&need[k]>p.stock)ok=false;}
-  const out=ok&&confirm('Transformer la proforma '+dv.n+' en facture définitive.\nSortir les articles du stock ?\n(OK = oui, Annuler = non)');
-  if(!ok&&!confirm('Stock insuffisant pour certains articles : la facture sera créée sans sortie de stock. Continuer ?'))return;
+  const lie=Object.keys(need).length;let ok=true;for(const k in need){const p=prod(k);if(p&&need[k]>p.stock)ok=false;}
+  if(!lie&&!confirm('Transformer la proforma '+dv.n+' en facture définitive ?'))return;
+  const out=lie&&ok&&confirm('Transformer la proforma '+dv.n+' en facture définitive.\nSortir les articles du stock ?\n(OK = oui, Annuler = non)');
+  if(lie&&!ok&&!confirm('Stock insuffisant pour certains articles : la facture sera créée sans sortie de stock. Continuer ?'))return;
   const f={...JSON.parse(JSON.stringify(dv)),id:uid(),type:'FAC',n:nextNum('FAC'),date:Date.now(),statut:'impayee',stockOut:false,origine:dv.n};
   if(out)sortirStockDoc(f);
   dv.statut='convertie';D.docs.push(f);save();toast('Facture définitive '+f.n+' créée');render();
