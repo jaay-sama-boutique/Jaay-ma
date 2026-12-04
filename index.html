@@ -155,7 +155,7 @@ const OFFRES = {
   E:{nom:'Essentiel', prix:25000, fx:['caisse','stock'], max:100,
      desc:['Caisse et tickets','Gestion du stock et alertes','Jusqu\'à 100 articles','Sauvegarde']},
   S:{nom:'Standard', prix:50000, fx:['caisse','stock','factures','clients','depenses'], max:Infinity,
-     desc:['Tout l\'Essentiel','Factures et devis A4','Clients et ventes à crédit','Dépenses','Articles illimités']},
+     desc:['Tout l\'Essentiel','Factures proforma et définitives A4','Bordereaux de livraison','Clients et ventes à crédit','Dépenses','Articles illimités']},
   P:{nom:'Premium', prix:90000, fx:['caisse','stock','factures','clients','depenses','rapports','export'], max:Infinity,
      desc:['Tout le Standard','Rapports par période et marges','Meilleures ventes','Export Excel (CSV)']}
 };
@@ -166,7 +166,7 @@ const DKEY = 'jaay_data_v1';
 function blank(){return{
   settings:{nom:'Ma Boutique',adresse:'',tel:'',ninea:'',rc:'',logo:'',pied:'Merci de votre visite !',tva:0,pin:'',waProp:'',waveNum:'',omNum:'',waveLink:''},
   products:[],moves:[],sales:[],docs:[],clients:[],pays:[],exps:[],sessions:[],
-  cnt:{TK:0,FAC:0,DEV:0},lic:{key:'',nom:'',code:''},first:Date.now(),seen:Date.now(),lastBackup:0};}
+  cnt:{TK:0,FAC:0,DEV:0,BL:0},lic:{key:'',nom:'',code:''},first:Date.now(),seen:Date.now(),lastBackup:0};}
 function load(){try{const s=localStorage.getItem(DKEY);if(s){const o=JSON.parse(s),b=blank();o.settings=Object.assign(b.settings,o.settings||{});o.cnt=Object.assign(b.cnt,o.cnt||{});o.lic=Object.assign(b.lic,o.lic||{});return Object.assign(b,o);}}catch(e){}return blank();}
 let D = load();
 function save(){D.seen=Math.max(D.seen||0,Date.now());try{localStorage.setItem(DKEY,JSON.stringify(D));}catch(e){toast('⚠️ Enregistrement impossible (mémoire pleine ?) — faites une sauvegarde.');}}
@@ -184,7 +184,8 @@ const monthStart=()=>{const d=new Date();d.setDate(1);d.setHours(0,0,0,0);return
 const prod=id=>D.products.find(p=>p.id===id);
 const client=id=>D.clients.find(c=>c.id===id);
 const curSess=()=>D.sessions.find(s=>!s.close);
-function nextNum(t){D.cnt[t]=(D.cnt[t]||0)+1;return t+'-'+new Date().getFullYear()+'-'+pad(D.cnt[t],4);}
+const PFX={DEV:'PRO'};
+function nextNum(t){D.cnt[t]=(D.cnt[t]||0)+1;return (PFX[t]||t)+'-'+new Date().getFullYear()+'-'+pad(D.cnt[t],4);}
 
 /* ---------- Licence ---------- */
 function norm(s){return(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase().replace(/[^A-Z0-9]/g,'');}
@@ -353,7 +354,7 @@ V.stock=()=>{
   <div class="chips" style="margin:12px 0"><span class="chip ${STAB==='art'?'on':''}" onclick="STAB='art';render()">Articles (${D.products.length})</span><span class="chip ${STAB==='mv'?'on':''}" onclick="STAB='mv';render()">Mouvements</span></div>`;
   if(STAB==='mv'){
     const mv=D.moves.slice(-300).reverse();
-    const lab={entree:'Entrée',sortie:'Sortie',vente:'Vente',ajust:'Inventaire',annulation:'Retour',facture:'Facture',initial:'Stock initial'};
+    const lab={entree:'Entrée',sortie:'Sortie',vente:'Vente',ajust:'Inventaire',annulation:'Retour',facture:'Facture',livraison:'Bordereau',initial:'Stock initial'};
     return h+`<div class="card tbl"><table><tr><th>Date</th><th>Article</th><th>Type</th><th class="n">Qté</th><th>Réf / motif</th></tr>${mv.map(m=>`<tr><td>${dstr(m.date)}</td><td>${esc(prod(m.pid)?.nom||'(supprimé)')}</td><td>${lab[m.type]||m.type}</td><td class="n" style="color:${m.qte<0?'var(--rouge)':'var(--vert)'}">${m.qte>0?'+':''}${m.qte}</td><td class="muted">${esc(m.ref||'')}</td></tr>`).join('')||'<tr><td colspan="5" class="muted">Aucun mouvement</td></tr>'}</table></div>`;
   }
   h+=`<div class="row"><input style="flex:1;min-width:180px" placeholder="🔎 Rechercher…" value="${esc(SQ)}" oninput="SQ=this.value;clearTimeout(window._st);window._st=setTimeout(()=>{render();const e=document.querySelector('main input');e.focus();e.setSelectionRange(e.value.length,e.value.length)},300)"><span class="chip ${SF==='al'?'on':''}" onclick="SF=SF==='al'?'':'al';render()">⚠️ En alerte (${alertes().length})</span></div>
@@ -399,37 +400,51 @@ function saveMv(id,type){
   save();closeModal();toast('Stock mis à jour');render();
 }
 
-/* ---------- FACTURES & DEVIS ---------- */
+/* ---------- FACTURES, PROFORMAS, BORDEREAUX ---------- */
 let DF='',DOC=null;
-function docTotals(d){const ht=Math.max(0,sum(d.lines,l=>l.pu*l.qte)-(d.remise||0)),tva=Math.round(ht*(d.tva||0)/100);return{ht,tva,ttc:ht+tva};}
+const DT={FAC:{lab:'Facture définitive',ttl:'FACTURE DÉFINITIVE',a:'Facturé à',arr:'Arrêtée la présente facture'},
+  DEV:{lab:'Facture proforma',ttl:'FACTURE PROFORMA',a:'Facture proforma pour',arr:'Arrêtée la présente facture proforma'},
+  BL:{lab:'Bordereau de livraison',ttl:'BORDEREAU DE LIVRAISON',a:'Livré à'}};
+function docTotals(d){if(d.type==='BL')return{ht:0,tva:0,ttc:0};const ht=Math.max(0,sum(d.lines,l=>l.pu*l.qte)-(d.remise||0)),tva=Math.round(ht*(d.tva||0)/100);return{ht,tva,ttc:ht+tva};}
+const nbArt=d=>+sum(d.lines,l=>l.qte).toFixed(3);
 V.docs=()=>{
-  if(!can('factures'))return lockedView('factures','Factures et devis');
-  const lab={impayee:['Impayée','w'],payee:['Payée','ok'],annulee:['Annulée','b'],devis:['Devis','w'],convertie:['Converti','ok']};
+  if(!can('factures'))return lockedView('factures','Factures');
+  const lab={impayee:['Impayée','w'],payee:['Payée','ok'],annulee:['Annulée','b'],devis:['Proforma','w'],convertie:['Facturée','ok'],bl:['Émis','ok']};
   const l=D.docs.filter(d=>!DF||d.type===DF||d.statut===DF).slice().reverse();
-  return`<div class="row"><h1 style="margin:0">Factures et devis</h1><span class="sp"></span><button class="btn" onclick="newDoc('DEV')">+ Devis</button><button class="btn p" onclick="newDoc('FAC')">+ Facture</button></div>
-  <div class="chips" style="margin:12px 0">${[['','Tout'],['FAC','Factures'],['DEV','Devis'],['impayee','Impayées']].map(([k,t])=>`<span class="chip ${DF===k?'on':''}" onclick="DF='${k}';render()">${t}</span>`).join('')}</div>
+  return`<div class="row"><h1 style="margin:0">Factures</h1><span class="sp"></span><button class="btn" onclick="newDoc('DEV')">+ Proforma</button><button class="btn p" onclick="newDoc('FAC')">+ Facture définitive</button><button class="btn" onclick="newDoc('BL')">+ Bordereau</button></div>
+  <div class="chips" style="margin:12px 0">${[['','Tout'],['DEV','Proformas'],['FAC','Définitives'],['BL','Bordereaux'],['impayee','Impayées']].map(([k,t])=>`<span class="chip ${DF===k?'on':''}" onclick="DF='${k}';render()">${t}</span>`).join('')}</div>
+  <p class="muted" style="font-size:13px;margin:0 0 10px">Circuit : facture proforma → facture définitive (bouton « → Définitive ») → bordereau de livraison (bouton « 🚚 Bordereau »).</p>
   <div class="card tbl"><table><tr><th>N°</th><th>Date</th><th>Client</th><th class="n">Montant</th><th>État</th><th class="n"></th></tr>
-  ${l.map(d=>`<tr><td><b>${d.n}</b></td><td>${dday(d.date)}</td><td>${esc(d.clientNom)}</td><td class="n">${fmt(docTotals(d).ttc)}</td><td><span class="tag ${lab[d.statut][1]}">${lab[d.statut][0]}</span></td><td class="n" style="white-space:nowrap"><button class="btn sm" onclick="printDoc('${d.id}')">🖨️</button> <button class="btn sm" onclick="waModal('doc','${d.id}')" title="WhatsApp">📲</button>
+  ${l.map(d=>`<tr><td><b>${d.n}</b><br><small class="muted">${DT[d.type].lab}</small></td><td>${dday(d.date)}</td><td>${esc(d.clientNom)}</td><td class="n">${d.type==='BL'?nbArt(d)+' art.':fmt(docTotals(d).ttc)}</td><td><span class="tag ${lab[d.statut][1]}">${lab[d.statut][0]}</span></td><td class="n" style="white-space:nowrap"><button class="btn sm" onclick="printDoc('${d.id}')">🖨️</button> <button class="btn sm" onclick="waModal('doc','${d.id}')" title="Partager">📲</button>
   ${d.statut==='impayee'?` <button class="btn sm" style="background:#1DC8FF;border-color:#1DC8FF;color:#fff" onclick="demModal('${d.id}')">Wave</button> <button class="btn sm p" onclick="payDocModal('${d.id}')">Encaisser</button>`:''}
-  ${d.statut==='devis'?` <button class="btn sm" onclick="editDoc('${d.id}')">✎</button> <button class="btn sm p" onclick="convertir('${d.id}')">→ Facture</button>`:''}
-  ${d.type==='FAC'&&d.statut!=='annulee'?` <button class="btn sm d" onclick="annulerDoc('${d.id}')">Annuler</button>`:''}
+  ${d.type==='FAC'&&d.statut!=='annulee'?` <button class="btn sm" onclick="blFromFac('${d.id}')">🚚 Bordereau</button>`:''}
+  ${d.statut==='devis'?` <button class="btn sm" onclick="editDoc('${d.id}')">✎</button> <button class="btn sm p" onclick="convertir('${d.id}')">→ Définitive</button>`:''}
+  ${(d.type==='FAC'||d.type==='BL')&&d.statut!=='annulee'?` <button class="btn sm d" onclick="annulerDoc('${d.id}')">Annuler</button>`:''}
   ${d.statut==='devis'?` <button class="btn sm d" onclick="delDoc('${d.id}')">🗑</button>`:''}</td></tr>`).join('')||'<tr><td colspan="6" class="muted">Aucun document</td></tr>'}</table></div>`;
 };
-function newDoc(type){DOC={id:'',type,date:Date.now(),clientId:'',clientNom:'',lines:[],remise:0,tva:D.settings.tva||0,notes:'',stockOut:true};docModal();}
+function newDoc(type){DOC={id:'',type,date:Date.now(),clientId:'',clientNom:'',lines:[],remise:0,tva:type==='BL'?0:(D.settings.tva||0),notes:'',stockOut:true,livAdr:'',livreur:''};docModal();}
 function editDoc(id){DOC=JSON.parse(JSON.stringify(D.docs.find(d=>d.id===id)));docModal();}
+function blFromFac(id){
+  const f=D.docs.find(x=>x.id===id),c=client(f.clientId)||{};
+  const deja=D.docs.filter(d=>d.type==='BL'&&d.origine===f.n&&d.statut!=='annulee');
+  if(deja.length&&!confirm('Un bordereau existe déjà pour '+f.n+' ('+deja.map(d=>d.n).join(', ')+'). En créer un autre (livraison partielle) ?'))return;
+  DOC={id:'',type:'BL',date:Date.now(),clientId:f.clientId,clientNom:f.clientNom,lines:f.lines.map(l=>({pid:l.pid,nom:l.nom,qte:l.qte,pu:l.pu,pa:l.pa})),remise:0,tva:0,notes:'',stockOut:!f.stockOut,origine:f.n,livAdr:c.adresse||'',livreur:''};
+  docModal();
+}
 function docModal(){
-  const t=docTotals(DOC);
-  modal((DOC.type==='FAC'?'Facture':'Devis')+(DOC.n?' '+DOC.n:''),`
+  const t=docTotals(DOC),bl=DOC.type==='BL';
+  modal(DT[DOC.type].lab+(DOC.n?' '+DOC.n:'')+(DOC.origine&&!DOC.n?' <small class="muted" style="font-weight:400;font-size:14px">&nbsp;(réf. '+esc(DOC.origine)+')</small>':''),`
   <div class="grid g2" style="gap:0 10px"><div><label>Client *</label><input id="dcl" list="dcls" value="${esc(DOC.clientNom)}" onchange="docClient(this.value)" placeholder="Nom du client"><datalist id="dcls">${D.clients.map(c=>`<option value="${esc(c.nom)}">`).join('')}</datalist></div>
   <div><label>Date</label><input type="date" value="${isoDay(DOC.date)}" onchange="DOC.date=new Date(this.value+'T12:00').getTime()||Date.now()"></div></div>
   <label>Ajouter un article du stock</label><input list="dprods" placeholder="Tapez le nom de l'article…" onchange="docAddProd(this.value)"><datalist id="dprods">${D.products.map(p=>`<option value="${esc(p.nom)}">`).join('')}</datalist>
-  <div class="tbl" style="margin-top:8px"><table><tr><th>Désignation</th><th class="n">Qté</th><th class="n">P.U.</th><th class="n">Total</th><th></th></tr>
-  ${DOC.lines.map((l,i)=>`<tr><td><input value="${esc(l.nom)}" onchange="DOC.lines[${i}].nom=this.value"></td><td class="n"><input style="width:70px" inputmode="decimal" value="${l.qte}" onchange="DOC.lines[${i}].qte=num(this.value)||1;docModal()"></td><td class="n"><input style="width:100px" inputmode="numeric" value="${l.pu}" onchange="DOC.lines[${i}].pu=num(this.value);docModal()"></td><td class="n">${fmt(l.pu*l.qte)}</td><td><button class="btn sm d" onclick="DOC.lines.splice(${i},1);docModal()">×</button></td></tr>`).join('')||'<tr><td colspan="5" class="muted">Aucune ligne</td></tr>'}
-  </table></div><button class="btn sm" style="margin-top:6px" onclick="DOC.lines.push({pid:null,nom:'',qte:1,pu:0,pa:0});docModal()">+ Ligne libre (service, transport…)</button>
-  <div class="grid g2" style="gap:0 10px"><div><label>Remise (F)</label><input inputmode="numeric" value="${DOC.remise||''}" onchange="DOC.remise=num(this.value);docModal()"></div><div><label>TVA (%)</label><input inputmode="numeric" value="${DOC.tva||0}" onchange="DOC.tva=num(this.value);docModal()"></div></div>
-  <label>Notes / conditions</label><textarea rows="2" onchange="DOC.notes=this.value">${esc(DOC.notes)}</textarea>
-  ${DOC.type==='FAC'&&!DOC.id?`<label style="display:flex;gap:8px;align-items:center;color:var(--txt)"><input type="checkbox" style="width:auto" ${DOC.stockOut?'checked':''} onchange="DOC.stockOut=this.checked"> Sortir les articles du stock</label>`:''}
-  <table class="tot" style="margin-top:10px"><tr><td>Total HT</td><td class="n">${fmt(t.ht)}</td></tr>${DOC.tva?`<tr><td>TVA ${DOC.tva}%</td><td class="n">${fmt(t.tva)}</td></tr>`:''}<tr><td><b>Total TTC</b></td><td class="n"><b>${fmt(t.ttc)}</b></td></tr></table>`,
+  <div class="tbl" style="margin-top:8px"><table><tr><th>Désignation</th><th class="n">${bl?'Qté livrée':'Qté'}</th>${bl?'':'<th class="n">P.U.</th><th class="n">Total</th>'}<th></th></tr>
+  ${DOC.lines.map((l,i)=>`<tr><td><input value="${esc(l.nom)}" onchange="DOC.lines[${i}].nom=this.value"></td><td class="n"><input style="width:70px" inputmode="decimal" value="${l.qte}" onchange="DOC.lines[${i}].qte=num(this.value)||1;docModal()"></td>${bl?'':`<td class="n"><input style="width:100px" inputmode="numeric" value="${l.pu}" onchange="DOC.lines[${i}].pu=num(this.value);docModal()"></td><td class="n">${fmt(l.pu*l.qte)}</td>`}<td><button class="btn sm d" onclick="DOC.lines.splice(${i},1);docModal()">×</button></td></tr>`).join('')||`<tr><td colspan="${bl?3:5}" class="muted">Aucune ligne</td></tr>`}
+  </table></div><button class="btn sm" style="margin-top:6px" onclick="DOC.lines.push({pid:null,nom:'',qte:1,pu:0,pa:0});docModal()">+ Ligne libre${bl?'':' (service, transport…)'}</button>
+  ${bl?`<div class="grid g2" style="gap:0 10px"><div><label>Adresse de livraison</label><input value="${esc(DOC.livAdr||'')}" onchange="DOC.livAdr=this.value"></div><div><label>Livreur / véhicule</label><input value="${esc(DOC.livreur||'')}" placeholder="Nom, immatriculation…" onchange="DOC.livreur=this.value"></div></div>`
+  :`<div class="grid g2" style="gap:0 10px"><div><label>Remise (F)</label><input inputmode="numeric" value="${DOC.remise||''}" onchange="DOC.remise=num(this.value);docModal()"></div><div><label>TVA (%)</label><input inputmode="numeric" value="${DOC.tva||0}" onchange="DOC.tva=num(this.value);docModal()"></div></div>`}
+  <label>${bl?'Observations':DOC.type==='DEV'?'Notes / conditions (validité, délai de livraison…)':'Notes / conditions'}</label><textarea rows="2" onchange="DOC.notes=this.value">${esc(DOC.notes)}</textarea>
+  ${(DOC.type==='FAC'||bl)&&!DOC.id?`<label style="display:flex;gap:8px;align-items:center;color:var(--txt)"><input type="checkbox" style="width:auto" ${DOC.stockOut?'checked':''} onchange="DOC.stockOut=this.checked"> Sortir les articles du stock${bl&&DOC.origine&&!DOC.stockOut?' <small class="muted">(déjà sortis avec la facture)</small>':''}</label>`:''}
+  ${bl?`<p class="muted" style="margin:10px 0 0">Total : <b>${nbArt(DOC)}</b> article(s)</p>`:`<table class="tot" style="margin-top:10px"><tr><td>Total HT</td><td class="n">${fmt(t.ht)}</td></tr>${DOC.tva?`<tr><td>TVA ${DOC.tva}%</td><td class="n">${fmt(t.tva)}</td></tr>`:''}<tr><td><b>Total TTC</b></td><td class="n"><b>${fmt(t.ttc)}</b></td></tr></table>`}`,
   `<button class="btn" onclick="closeModal()">Annuler</button><button class="btn p" onclick="saveDoc()">Enregistrer</button>`);
 }
 function docClient(v){DOC.clientNom=v.trim();const c=D.clients.find(c=>norm(c.nom)===norm(v));DOC.clientId=c?c.id:'';}
@@ -440,34 +455,34 @@ function saveDoc(){
   DOC.lines=DOC.lines.filter(l=>l.nom&&l.qte>0);
   if(!DOC.lines.length){toast('Ajoutez au moins une ligne');return;}
   if(!DOC.clientId){const c={id:uid(),nom:DOC.clientNom,tel:'',adresse:''};D.clients.push(c);DOC.clientId=c.id;}
-  if(DOC.type==='FAC'&&!DOC.id&&DOC.stockOut){
+  if((DOC.type==='FAC'||DOC.type==='BL')&&!DOC.id&&DOC.stockOut){
     const need={};DOC.lines.forEach(l=>{if(l.pid)need[l.pid]=(need[l.pid]||0)+l.qte;});
     for(const k in need){const p=prod(k);if(p&&need[k]>p.stock){toast('Stock insuffisant : '+p.nom+' ('+p.stock+')');return;}}
   }
   if(DOC.id){const i=D.docs.findIndex(d=>d.id===DOC.id);D.docs[i]=DOC;}
   else{
-    DOC.id=uid();DOC.n=nextNum(DOC.type);DOC.statut=DOC.type==='FAC'?'impayee':'devis';
-    if(DOC.type==='FAC'&&DOC.stockOut)sortirStockDoc(DOC);
+    DOC.id=uid();DOC.n=nextNum(DOC.type);DOC.statut={FAC:'impayee',DEV:'devis',BL:'bl'}[DOC.type];
+    if((DOC.type==='FAC'||DOC.type==='BL')&&DOC.stockOut)sortirStockDoc(DOC);
     D.docs.push(DOC);
   }
   const id=DOC.id;save();closeModal();render();toast('Document enregistré');
-  modal('Document enregistré',`<p>${esc(D.docs.find(d=>d.id===id).n)} — ${fmt(docTotals(D.docs.find(d=>d.id===id)).ttc)}</p>`,`<button class="btn" onclick="closeModal()">Fermer</button><button class="btn o" onclick="prepShare('${id}','pdf')">📄 PDF</button><button class="btn o" onclick="prepShare('${id}','img')">🖼️ Image</button><button class="btn" onclick="waModal('doc','${id}')">📲 WhatsApp</button><button class="btn" onclick="printDoc('${id}')">🖨️ Imprimer</button>`);
+  const dd=D.docs.find(d=>d.id===id);modal(DT[dd.type].lab+(dd.type==='BL'?' enregistré':' enregistrée'),`<p>${esc(dd.n)} — ${dd.type==='BL'?nbArt(dd)+' article(s)':fmt(docTotals(dd).ttc)}</p>`,`<button class="btn" onclick="closeModal()">Fermer</button><button class="btn o" onclick="prepShare('${id}','pdf')">📄 PDF</button><button class="btn o" onclick="prepShare('${id}','img')">🖼️ Image</button><button class="btn" onclick="waModal('doc','${id}')">📲 WhatsApp</button><button class="btn" onclick="printDoc('${id}')">🖨️ Imprimer</button>`);
 }
-function sortirStockDoc(d){d.stockOut=true;d.lines.forEach(l=>{const p=l.pid&&prod(l.pid);if(p){p.stock=+(p.stock-l.qte).toFixed(3);D.moves.push({id:uid(),date:Date.now(),pid:p.id,type:'facture',qte:-l.qte,ref:d.n});}});}
+function sortirStockDoc(d){d.stockOut=true;d.lines.forEach(l=>{const p=l.pid&&prod(l.pid);if(p){p.stock=+(p.stock-l.qte).toFixed(3);D.moves.push({id:uid(),date:Date.now(),pid:p.id,type:d.type==='BL'?'livraison':'facture',qte:-l.qte,ref:d.n});}});}
 function convertir(id){
   const dv=D.docs.find(d=>d.id===id);
   const need={};dv.lines.forEach(l=>{if(l.pid)need[l.pid]=(need[l.pid]||0)+l.qte;});
   let ok=true;for(const k in need){const p=prod(k);if(p&&need[k]>p.stock)ok=false;}
-  const out=ok&&confirm('Convertir '+dv.n+' en facture.\nSortir les articles du stock ?');
+  const out=ok&&confirm('Transformer la proforma '+dv.n+' en facture définitive.\nSortir les articles du stock ?\n(OK = oui, Annuler = non)');
   if(!ok&&!confirm('Stock insuffisant pour certains articles : la facture sera créée sans sortie de stock. Continuer ?'))return;
   const f={...JSON.parse(JSON.stringify(dv)),id:uid(),type:'FAC',n:nextNum('FAC'),date:Date.now(),statut:'impayee',stockOut:false,origine:dv.n};
   if(out)sortirStockDoc(f);
-  dv.statut='convertie';D.docs.push(f);save();toast('Facture '+f.n+' créée');render();
+  dv.statut='convertie';D.docs.push(f);save();toast('Facture définitive '+f.n+' créée');render();
 }
 function payDocModal(id){const d=D.docs.find(x=>x.id===id);modal('Encaisser '+d.n,`<p>Montant : <b>${fmt(docTotals(d).ttc)}</b></p><label>Mode de paiement</label><select id="pm">${Object.entries(MODES).filter(([k])=>k!=='credit').map(([k,l])=>`<option value="${k}">${l}</option>`).join('')}</select>`,`<button class="btn" onclick="closeModal()">Annuler</button><button class="btn p" onclick="payDoc('${id}')">Marquer payée</button>`);}
 function payDoc(id){const d=D.docs.find(x=>x.id===id);d.statut='payee';d.paidMode=val('pm');d.paidDate=Date.now();d.paidSess=curSess()?.id||'';save();closeModal();toast('Facture payée');render();}
-function annulerDoc(id){const d=D.docs.find(x=>x.id===id);if(!confirm('Annuler la facture '+d.n+' ?'+(d.stockOut?' Les articles seront remis en stock.':'')))return;if(d.stockOut)d.lines.forEach(l=>{const p=l.pid&&prod(l.pid);if(p){p.stock=+(p.stock+l.qte).toFixed(3);D.moves.push({id:uid(),date:Date.now(),pid:p.id,type:'annulation',qte:l.qte,ref:d.n});}});d.statut='annulee';save();render();}
-function delDoc(id){if(!confirm('Supprimer ce devis ?'))return;D.docs=D.docs.filter(d=>d.id!==id);save();render();}
+function annulerDoc(id){const d=D.docs.find(x=>x.id===id);if(!confirm('Annuler '+(d.type==='BL'?'le bordereau ':'la facture ')+d.n+' ?'+(d.stockOut?' Les articles seront remis en stock.':'')))return;if(d.stockOut)d.lines.forEach(l=>{const p=l.pid&&prod(l.pid);if(p){p.stock=+(p.stock+l.qte).toFixed(3);D.moves.push({id:uid(),date:Date.now(),pid:p.id,type:'annulation',qte:l.qte,ref:d.n});}});d.statut='annulee';save();render();}
+function delDoc(id){if(!confirm('Supprimer cette facture proforma ?'))return;D.docs=D.docs.filter(d=>d.id!==id);save();render();}
 
 /* ---------- CLIENTS ---------- */
 V.clients=()=>{
@@ -579,7 +594,7 @@ V.sauvegarde=()=>`<h1>Sauvegarde</h1><div class="grid g2">
  <div class="card"><h2 style="margin-top:0">💾 Sauvegarder</h2><p class="muted">Les données restent dans cet appareil. Téléchargez une sauvegarde au moins une fois par semaine et gardez-la ailleurs (WhatsApp, e-mail, clé USB).</p><p>Dernière sauvegarde : <b>${D.lastBackup?dstr(D.lastBackup):'jamais'}</b></p><button class="btn p" onclick="backup()">Télécharger la sauvegarde</button></div>
  <div class="card"><h2 style="margin-top:0">♻️ Restaurer</h2><p class="muted">Remplace toutes les données de cet appareil par celles d'un fichier de sauvegarde Jaay. Sert aussi à passer sur un nouveau téléphone ou ordinateur.</p><input type="file" accept=".json,application/json" onchange="restore(this.files[0])"></div>
 </div>
-<div class="card" style="margin-top:12px"><p class="muted" style="margin:0">${D.products.length} articles · ${D.sales.length} tickets · ${D.docs.length} factures/devis · ${D.clients.length} clients</p></div>`;
+<div class="card" style="margin-top:12px"><p class="muted" style="margin:0">${D.products.length} articles · ${D.sales.length} tickets · ${D.docs.length} factures et bordereaux · ${D.clients.length} clients</p></div>`;
 function backup(){D.lastBackup=Date.now();save();dl('jaay_sauvegarde_'+norm(D.settings.nom).toLowerCase()+'_'+isoDay(Date.now())+'.json',JSON.stringify(D),'application/json');}
 function restore(f){if(!f)return;const r=new FileReader();r.onload=()=>{try{const o=JSON.parse(r.result);if(!o||!Array.isArray(o.products)||!o.settings)throw 0;if(!confirm('Remplacer TOUTES les données actuelles par cette sauvegarde ?'))return;const b=blank();o.settings=Object.assign(b.settings,o.settings);o.cnt=Object.assign(b.cnt,o.cnt||{});o.lic=Object.assign(b.lic,o.lic||{});D=Object.assign(b,o);save();toast('Données restaurées');go('dash');}catch(e){toast('Fichier de sauvegarde invalide');}};r.readAsText(f);}
 
@@ -616,7 +631,7 @@ function copyTxt(t){try{navigator.clipboard.writeText(t).then(()=>toast('Lien co
 
 /* ---------- FACTURE EN IMAGE / PDF ---------- */
 async function docImg(d){
-  const S=D.settings,t=docTotals(d),cl=client(d.clientId)||{},PL=(d.statut==='impayee'||d.statut==='devis')?payLines():[];
+  const S=D.settings,t=docTotals(d),cl=client(d.clientId)||{},bl=d.type==='BL',PL=(d.statut==='impayee'||d.statut==='devis')?payLines():[];
   let logo=null;if(S.logo)logo=await new Promise(r=>{const i=new Image();i.onload=()=>r(i);i.onerror=()=>r(null);i.src=S.logo;});
   const W=1240,A=80,R=W-80,E='#1d2421',G='#6b736f',V='#0e5a3a',RG='#b3261e';
   const c=document.createElement('canvas');c.width=W;c.height=2400+d.lines.length*60;const x=c.getContext('2d');
@@ -625,20 +640,29 @@ async function docImg(d){
   let yL=110;if(logo){const h=90,w=Math.min(280,logo.width*h/logo.height);x.drawImage(logo,A,45,w,h);yL=185;}
   T(S.nom,A,yL,'bold 40px Arial',E,'left',620);yL+=42;
   [S.adresse,S.tel?'Tél. '+S.tel:'',S.ninea?'NINEA : '+S.ninea:'',S.rc?'RCCM : '+S.rc:''].filter(Boolean).forEach(l=>{T(l,A,yL,'25px Arial',G,'left',620);yL+=34;});
-  T(d.type==='FAC'?'FACTURE':'DEVIS',R,110,'bold 52px Arial',V,'right');T('N° '+d.n,R,156,'26px Arial',G,'right');T('Date : '+dday(d.date),R,192,'26px Arial',G,'right');
-  if(d.origine)T('Réf. devis : '+d.origine,R,228,'22px Arial',G,'right');
-  const st=d.statut==='payee'?['PAYÉE – '+(MODES[d.paidMode]||''),V]:d.statut==='annulee'?['ANNULÉE',RG]:d.statut==='impayee'?['À PAYER',RG]:null;
+  T(DT[d.type].ttl,R,110,(bl?'bold 38px':'bold 42px')+' Arial',V,'right',560);T('N° '+d.n,R,156,'26px Arial',G,'right');T('Date : '+dday(d.date),R,192,'26px Arial',G,'right');
+  if(d.origine)T('Réf. : '+d.origine,R,228,'22px Arial',G,'right');
+  const st=d.statut==='payee'?['PAYÉE – '+(MODES[d.paidMode]||''),V]:d.statut==='annulee'?[bl?'ANNULÉ':'ANNULÉE',RG]:d.statut==='impayee'?['À PAYER',RG]:null;
   if(st)T(st[0],R,d.origine?266:232,'bold 26px Arial',st[1],'right');
   let y=Math.max(yL,280)+10;x.fillStyle=V;x.fillRect(A,y,W-160,6);y+=40;
-  x.fillStyle='#e6f3ec';x.fillRect(A,y,W-160,135);T(d.type==='FAC'?'FACTURÉ À':'DEVIS POUR',A+30,y+40,'bold 19px Arial',G);T(d.clientNom,A+30,y+86,'bold 32px Arial',E,'left',W-220);
-  T([cl.tel?'Tél. '+cl.tel:'',cl.adresse||''].filter(Boolean).join(' · '),A+30,y+120,'23px Arial',G,'left',W-220);y+=175;
+  x.fillStyle='#e6f3ec';x.fillRect(A,y,W-160,135);T(DT[d.type].a.toUpperCase(),A+30,y+40,'bold 19px Arial',G);T(d.clientNom,A+30,y+86,'bold 32px Arial',E,'left',W-220);
+  T([cl.tel?'Tél. '+cl.tel:'',bl?(d.livAdr||''):(cl.adresse||'')].filter(Boolean).join(' · '),A+30,y+120,'23px Arial',G,'left',W-220);y+=175;
+  if(bl){x.fillStyle=V;x.fillRect(A,y,W-160,58);[['N°',A+20,'left'],['DÉSIGNATION',A+110,'left'],['QUANTITÉ LIVRÉE',R-20,'right']].forEach(h=>T(h[0],h[1],y+37,'bold 19px Arial','#fff',h[2]));y+=58;
+    d.lines.forEach((l,i)=>{T(i+1,A+20,y+40,'27px Arial',G);T(l.nom,A+110,y+40,'27px Arial',E,'left',720);T(+(+l.qte).toFixed(3),R-20,y+40,'27px Arial',E,'right');x.fillStyle='#e3e0d8';x.fillRect(A,y+58,W-160,1);y+=58;});
+    y+=48;T('Total articles',A+110,y,'bold 30px Arial',V);T(nbArt(d),R-20,y,'bold 30px Arial',V,'right');y+=60;
+    if(d.livreur){T('Livreur / véhicule : '+d.livreur,A,y,'25px Arial',E,'left',W-160);y+=40;}
+    if(d.notes){d.notes.split('\n').slice(0,4).forEach(n=>{T(n,A,y,'italic 22px Arial',G,'left',W-160);y+=32;});}
+    y+=20;T('Marchandises reçues en bon état et conformes à la commande.',A,y,'24px Arial',E,'left',W-160);y+=90;
+    T('Livré par (nom et signature)',A,y,'23px Arial',G);T('Reçu par (nom, date et signature)',R,y,'23px Arial',G,'right');y+=150;
+    x.fillStyle='#e3e0d8';x.fillRect(A,y-40,W-160,1);T(S.pied||'',W/2,y,'22px Arial',G,'center',W-160);y+=40;
+    const o=document.createElement('canvas');o.width=W;o.height=y;o.getContext('2d').drawImage(c,0,0);return o;}
   x.fillStyle=V;x.fillRect(A,y,W-160,58);[['DÉSIGNATION',A+20,'left'],['QTÉ',700,'right'],['PRIX UNITAIRE',930,'right'],['MONTANT',R-20,'right']].forEach(h=>T(h[0],h[1],y+37,'bold 19px Arial','#fff',h[2]));y+=58;
   d.lines.forEach(l=>{T(l.nom,A+20,y+40,'27px Arial',E,'left',470);T(+(+l.qte).toFixed(3),700,y+40,'27px Arial',E,'right');T(fmt(l.pu),930,y+40,'27px Arial',E,'right');T(fmt(l.pu*l.qte),R-20,y+40,'27px Arial',E,'right');x.fillStyle='#e3e0d8';x.fillRect(A,y+58,W-160,1);y+=58;});
   y+=30;const row=(a,b,f,col)=>{T(a,640,y,f,col||E);T(b,R-20,y,f,col||E,'right');y+=46;};
   if(d.remise){row('Sous-total',fmt(t.ht+d.remise),'26px Arial');row('Remise','-'+fmt(d.remise),'26px Arial');}
   if(d.tva){row('Total HT',fmt(t.ht),'26px Arial');row('TVA '+d.tva+' %',fmt(t.tva),'26px Arial');}
   x.fillStyle=E;x.fillRect(620,y-24,R-620,3);y+=26;row(d.tva?'Total TTC':'Total',fmt(t.ttc),'bold 36px Arial',V);
-  y+=20;const wl=enLettres(t.ttc),ws=((d.type==='FAC'?'Arrêtée la présente facture':'Arrêté le présent devis')+' à la somme de : '+wl.charAt(0).toUpperCase()+wl.slice(1)+' francs CFA.').split(' ');
+  y+=20;const wl=enLettres(t.ttc),ws=(DT[d.type].arr+' à la somme de : '+wl.charAt(0).toUpperCase()+wl.slice(1)+' francs CFA.').split(' ');
   x.font='25px Arial';let ln='';ws.forEach(w=>{if(x.measureText(ln+w).width>W-160){T(ln,A,y,'25px Arial');y+=36;ln='';}ln+=w+' ';});T(ln,A,y,'25px Arial');y+=40;
   if(d.notes){d.notes.split('\n').slice(0,4).forEach(n=>{T(n,A,y,'italic 22px Arial',G,'left',W-160);y+=32;});y+=10;}
   if(PL.length){y+=20;x.fillStyle='#fbeee2';x.fillRect(A,y,W-160,PL.length*40+64);T('POUR PAYER',A+30,y+36,'bold 19px Arial',G);let Y=y+76;PL.forEach(l=>{T(l[0],A+30,Y,'bold 25px Arial');T(l[1],R-30,Y,'25px Arial',E,'right');Y+=40;});y+=PL.length*40+64;}
@@ -662,29 +686,31 @@ function pdfFromCanvas(c){
 let SHARE=null;
 async function prepShare(id,kind){
   const d=D.docs.find(x=>x.id===id);toast('Préparation du fichier…');
-  const c=await docImg(d),name=(d.type==='FAC'?'Facture_':'Devis_')+d.n+(kind==='pdf'?'.pdf':'.png');
+  const c=await docImg(d),name=DT[d.type].lab.replace(/ /g,'_')+'_'+d.n+(kind==='pdf'?'.pdf':'.png');
   const blob=kind==='pdf'?pdfFromCanvas(c):await new Promise(r=>c.toBlob(r,'image/png'));
   const file=new File([blob],name,{type:blob.type}),url=URL.createObjectURL(blob);
-  if(SHARE&&SHARE.url)URL.revokeObjectURL(SHARE.url);SHARE={file,url,name,title:(d.type==='FAC'?'Facture ':'Devis ')+d.n,preview:c.toDataURL('image/jpeg',0.7)};
+  if(SHARE&&SHARE.url)URL.revokeObjectURL(SHARE.url);SHARE={file,url,name,title:DT[d.type].lab+' '+d.n,preview:c.toDataURL('image/jpeg',0.7)};
   const ok=!!(navigator.canShare&&navigator.canShare({files:[file]}));
   modal((kind==='pdf'?'📄 ':'🖼️ ')+esc(name),`<img src="${SHARE.preview}" alt="Aperçu" style="width:100%;max-height:55vh;object-fit:contain;border:1px solid var(--ligne);border-radius:10px;background:#fff">
    <p class="muted" style="font-size:13px">${ok?'Touchez « Partager » puis choisissez WhatsApp et le client.':'Téléchargez le fichier, puis joignez-le dans WhatsApp ou un e-mail.'}</p>`,
    `${ok?'<button class="btn p" onclick="doShare()">📤 Partager</button>':''}<a class="btn" href="${url}" download="${esc(name)}">⬇️ Télécharger</a><button class="btn" onclick="closeModal()">Fermer</button>`);
 }
 function doShare(){if(!SHARE)return;navigator.share({files:[SHARE.file],title:SHARE.title}).catch(e=>{if(e&&e.name!=='AbortError')toast('Partage impossible : utilisez Télécharger');});}
-function shareBtns(id){return `<div class="row" style="margin-bottom:10px"><button class="btn o" style="flex:1" onclick="prepShare('${id}','pdf')">📄 Facture en PDF</button><button class="btn o" style="flex:1" onclick="prepShare('${id}','img')">🖼️ Facture en image</button></div>`;}
+function shareBtns(id){return `<div class="row" style="margin-bottom:10px"><button class="btn o" style="flex:1" onclick="prepShare('${id}','pdf')">📄 En PDF</button><button class="btn o" style="flex:1" onclick="prepShare('${id}','img')">🖼️ En image</button></div>`;}
 
 /* ---------- WHATSAPP ---------- */
 function waNum(t){let n=String(t||'').replace(/\D/g,'');if(n.startsWith('00'))n=n.slice(2);if(n.length===9&&/^[37]/.test(n))n='221'+n;return n.length>=8?n:'';}
 function waText(kind,id){
   const S=D.settings,L=['*'+S.nom+'*'];
   if(kind==='doc'){const d=D.docs.find(x=>x.id===id),t=docTotals(d);
-    L.push((d.type==='FAC'?'FACTURE':'DEVIS')+' N° '+d.n,'Date : '+dday(d.date),'Client : '+d.clientNom,'');
+    L.push(DT[d.type].ttl+' N° '+d.n,'Date : '+dday(d.date),'Client : '+d.clientNom);if(d.origine)L.push('Réf. : '+d.origine);L.push('');
+    if(d.type==='BL'){d.lines.forEach(l=>L.push('• '+l.nom+' : '+(+(+l.qte).toFixed(3))));L.push('','*Total articles : '+nbArt(d)+'*');if(d.livAdr)L.push('Livraison : '+d.livAdr);if(d.livreur)L.push('Livreur : '+d.livreur);if(d.statut==='annulee')L.push('*** ANNULÉ ***');}
+    else{
     d.lines.forEach(l=>L.push('• '+l.nom+' : '+l.qte+' x '+fmt(l.pu)+' = '+fmt(l.qte*l.pu)));
     L.push('');if(d.remise)L.push('Remise : -'+fmt(d.remise));if(d.tva)L.push('TVA '+d.tva+' % : '+fmt(t.tva));
     L.push('*Total : '+fmt(t.ttc)+'*','('+enLettres(t.ttc)+' francs CFA)');
     if(d.type==='FAC')L.push('Statut : '+(d.statut==='payee'?'Payée ('+MODES[d.paidMode]+')':d.statut==='annulee'?'ANNULÉE':'Impayée'));
-    if(d.statut==='impayee'||d.statut==='devis'){const pl=payLines(),lk=docLink(d);if(pl.length||lk){L.push('','*Pour payer :*');pl.forEach(x=>L.push(x[0]+' : '+x[1]));if(lk)L.push('Payer avec Wave : '+lk);}}
+    if(d.statut==='impayee'||d.statut==='devis'){const pl=payLines(),lk=docLink(d);if(pl.length||lk){L.push('','*Pour payer :*');pl.forEach(x=>L.push(x[0]+' : '+x[1]));if(lk)L.push('Payer avec Wave : '+lk);}}}
   }else if(kind==='ticket'){const s=D.sales.find(x=>x.id===id);
     L.push('Ticket '+s.n,'Date : '+dstr(s.date));if(s.clientId)L.push('Client : '+(client(s.clientId)?.nom||''));L.push('');
     s.lines.forEach(l=>L.push('• '+l.nom+' : '+l.qte+' x '+fmt(l.pu)+' = '+fmt(l.qte*l.pu)));
@@ -705,7 +731,7 @@ function waModal(kind,id){
    ${prop?`<button class="btn p big" style="margin-bottom:8px" onclick="waSend('${prop}','${kind}','${id}')">Au propriétaire (+${prop})</button>`:`<div class="alert">Numéro WhatsApp du propriétaire non renseigné. <a href="#" onclick="go('params');return false">L'ajouter dans Paramètres</a></div>`}
    ${kind!=='z'&&waNum(cl)?`<button class="btn big" style="margin-bottom:8px" onclick="waSend('${waNum(cl)}','${kind}','${id}')">Au client (+${waNum(cl)})</button>`:''}
    <label>Autre numéro</label><div class="row"><input id="waOther" inputmode="tel" placeholder="77 123 45 67" style="flex:1"><button class="btn" onclick="const n=waNum(val('waOther'));if(!n){toast('Numéro invalide');return;}waSend(n,'${kind}','${id}')">Envoyer</button></div>
-   <p class="muted" style="font-size:13px">WhatsApp s'ouvre avec le message prêt : il reste à appuyer sur Envoyer. Le message texte ne contient pas de fichier : pour envoyer la facture elle-même, utilisez « Facture en PDF » ou « Facture en image ».</p>`);
+   <p class="muted" style="font-size:13px">WhatsApp s'ouvre avec le message prêt : il reste à appuyer sur Envoyer. Le message texte ne contient pas de fichier : pour envoyer la facture elle-même, utilisez « En PDF » ou « En image ».</p>`);
 }
 function waSend(n,kind,id){const u='https://wa.me/'+n+'?text='+encodeURIComponent(waText(kind,id));const w=window.open(u,'_blank');if(!w)location.href=u;closeModal();}
 
@@ -733,13 +759,22 @@ function printZ(s){const c=sessCalc(s);doPrint(`${entete()}<hr><div class="c"><b
  <tr><td><b>Attendu</b></td><td class="n"><b>${fmt(s.attendu)}</b></td></tr><tr><td>Compté</td><td class="n">${fmt(s.compte)}</td></tr><tr><td><b>Écart</b></td><td class="n"><b>${fmt(s.compte-s.attendu)}</b></td></tr>
  ${Object.entries(c.autres).map(([k,v])=>`<tr><td>Ventes ${MODES[k]}</td><td class="n">${fmt(v)}</td></tr>`).join('')}</table><hr><div class="c">Signature : ____________</div>`,'ticket');}
 function printDoc(id){
-  const d=D.docs.find(x=>x.id===id),s=D.settings,t=docTotals(d),c=client(d.clientId)||{};
-  doPrint(`<div class="hd"><div>${s.logo?`<img src="${s.logo}"><br>`:''}<b style="font-size:17px">${esc(s.nom)}</b><br>${esc(s.adresse)}${s.tel?'<br>Tél : '+esc(s.tel):''}${s.ninea?'<br>NINEA : '+esc(s.ninea):''}${s.rc?'<br>RCCM : '+esc(s.rc):''}</div>
-  <div><div class="ttl">${d.type==='FAC'?'FACTURE':'DEVIS'}</div><div style="text-align:right">N° <b>${d.n}</b><br>Date : ${dday(d.date)}${d.origine?'<br>Réf. devis : '+d.origine:''}${d.statut==='payee'?'<br><b style="color:#0e5a3a">PAYÉE – '+MODES[d.paidMode]+'</b>':''}${d.statut==='annulee'?'<br><b style="color:#b3261e">ANNULÉE</b>':''}</div></div></div>
-  <div class="box"><small>${d.type==='FAC'?'Facturé à':'Devis pour'}</small><br><b>${esc(d.clientNom)}</b>${c.tel?'<br>'+esc(c.tel):''}${c.adresse?'<br>'+esc(c.adresse):''}</div>
+  const d=D.docs.find(x=>x.id===id),s=D.settings,t=docTotals(d),c=client(d.clientId)||{},bl=d.type==='BL';
+  const head=`<div class="hd"><div>${s.logo?`<img src="${s.logo}"><br>`:''}<b style="font-size:17px">${esc(s.nom)}</b><br>${esc(s.adresse)}${s.tel?'<br>Tél : '+esc(s.tel):''}${s.ninea?'<br>NINEA : '+esc(s.ninea):''}${s.rc?'<br>RCCM : '+esc(s.rc):''}</div>
+  <div><div class="ttl" style="font-size:${bl?19:21}px">${DT[d.type].ttl}</div><div style="text-align:right">N° <b>${d.n}</b><br>Date : ${dday(d.date)}${d.origine?'<br>Réf. : '+esc(d.origine):''}${d.statut==='payee'?'<br><b style="color:#0e5a3a">PAYÉE – '+MODES[d.paidMode]+'</b>':''}${d.statut==='annulee'?'<br><b style="color:#b3261e">ANNULÉ'+(bl?'':'E')+'</b>':''}</div></div></div>
+  <div class="box"><small>${DT[d.type].a}</small><br><b>${esc(d.clientNom)}</b>${c.tel?'<br>'+esc(c.tel):''}${bl?(d.livAdr?'<br>'+esc(d.livAdr):''):(c.adresse?'<br>'+esc(c.adresse):'')}</div>`;
+  if(bl){doPrint(head+`
+  <table><tr><th style="width:60px">N°</th><th>Désignation</th><th class="n">Quantité livrée</th></tr>${d.lines.map((l,i)=>`<tr><td>${i+1}</td><td>${esc(l.nom)}</td><td class="n">${+(+l.qte).toFixed(3)}</td></tr>`).join('')}
+  <tr><td></td><td><b>Total articles</b></td><td class="n"><b>${nbArt(d)}</b></td></tr></table>
+  ${d.livreur?`<p>Livreur / véhicule : <b>${esc(d.livreur)}</b></p>`:''}
+  ${d.notes?`<p><small>Observations : ${esc(d.notes).replace(/\n/g,'<br>')}</small></p>`:''}
+  <p style="margin-top:14px">Marchandises reçues en bon état et conformes à la commande.</p>
+  <div style="display:flex;justify-content:space-between;margin-top:30px"><span>Livré par :<br><br><br>Nom et signature</span><span style="text-align:right">Reçu par (client) :<br><br><br>Nom, date et signature</span></div>
+  <div class="ft">${esc(s.pied)}</div>`,'a4');return;}
+  doPrint(head+`
   <table><tr><th>Désignation</th><th class="n">Qté</th><th class="n">Prix unitaire</th><th class="n">Montant</th></tr>${d.lines.map(l=>`<tr><td>${esc(l.nom)}</td><td class="n">${l.qte}</td><td class="n">${fmt(l.pu)}</td><td class="n">${fmt(l.pu*l.qte)}</td></tr>`).join('')}</table>
   <table class="tot">${d.remise?`<tr><td>Sous-total</td><td class="n">${fmt(t.ht+d.remise)}</td></tr><tr><td>Remise</td><td class="n">-${fmt(d.remise)}</td></tr>`:''}<tr><td>Total HT</td><td class="n">${fmt(t.ht)}</td></tr>${d.tva?`<tr><td>TVA ${d.tva} %</td><td class="n">${fmt(t.tva)}</td></tr>`:''}<tr><td><b>Total TTC</b></td><td class="n"><b>${fmt(t.ttc)}</b></td></tr></table>
-  <p>Arrêté${d.type==='FAC'?'e la présente facture':' le présent devis'} à la somme de : <b>${enLettres(t.ttc)} francs CFA</b>.</p>
+  <p>${DT[d.type].arr} à la somme de : <b>${enLettres(t.ttc)} francs CFA</b>.</p>
   ${d.notes?`<p><small>${esc(d.notes).replace(/\n/g,'<br>')}</small></p>`:''}
   ${(d.statut==='impayee'||d.statut==='devis')&&payLines().length?`<div style="border:1px solid #ccc;border-radius:6px;padding:8px 12px;margin-top:10px"><b>Pour payer</b>${payLines().map(x=>`<br>${x[0]} : ${esc(x[1])}`).join('')}</div>`:''}
   <div style="display:flex;justify-content:space-between;margin-top:40px"><span>${d.type==='DEV'?'Bon pour accord (client)':''}</span><span>Cachet et signature</span></div>
